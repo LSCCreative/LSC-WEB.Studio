@@ -366,10 +366,17 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
       - Deploy Slice 11: **NAS done 2026-11-28** (`a7ad646`, v37 rehearsed on a backup copy, dry-run cleanup,
         m6-checks ALL PASS; rollback `lsc-admin:pre-v37` / `app.prev-v37` / `pre-v37-20261128-173607.db`). First dry run:
         0 versions, 0 strays, no errors. **Pages live 2026-11-29** (PR #8, merge `3f8010b`). Slice 11 deployed.
-      - Live, on a test project: 3 (a photo folder to Edge Storage, grid/lightbox sizes); 4 (a Final's master,
-        the paid email's `/hub/download` redirect); 5 (renewal while playing); 2's re-send making no duplicate;
-        8 (an imported old-hub project still plays); Slice 11's dry-run log read, Take offline/Bring back online
-        on an archived test project.
+      - Live on C9 Test (PTC9), **2026-11-29:**
+        **2 PASSED:** a plain re-send of Video 1 v4 kept its video (the collection still 2 videos, same ids).
+        **3 PASSED:** new item "Photo test" (`dlv_fb6a7fec`, v1 `ver_315af643`, `Test Media/Online Photo Library`,
+        12 photos) sent (12/12) and published; View as client: grid loads 12 signed `/600/` images, lightbox the
+        signed `/2400/` one; the 12 originals under `original-<tag>/` are identical to the NAS (size + sha256);
+        the portal offers no download (the user's call until F3/F5). Item left published on C9 Test.
+        **4, upload half PASSED:** that re-send uploaded v4's master (368,562,683 bytes, exact). The paid email's
+        `/hub/download` redirect: **skipped by the user** (needs the client's own approval of v4, which would
+        email them).
+        Slice 11's dry-run log read (0/0). **Left:** 5 (renewal while playing); 8 (an imported old-hub project
+        still plays); Take offline/Bring back online live (the user chose not to run it on C9 Test today).
       - The user's devices: 1 on desktop Safari (also Slice 11's guardrail) and iPhone Safari (Slice 5 used Chrome
         for iOS); 6 with the NAS share mounted on this Mac and LSC Publisher signed in to `app`.
       - Not a criterion: `client-hub-docs/Bunny.Net Storage zone & Pull Zone Details.rtf` has key labels (likely
