@@ -408,7 +408,8 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
         read + upload) and the 12 photos ready, v3 left `offline` by design (not current). Afterwards: the paid
         link 302 → master 206 at 368,562,683 bytes; View as client plays v4 as Bunny HLS and shows the 12 photos
         from Bunny. C9 Test is back as it was (both items needed, unarchived, online), apart from Photo test's
-        draft approval of 1 Dec. Found: unarchived, the note read "…back.”." (fixed locally, not deployed).
+        draft approval of 1 Dec. Found: unarchived, the note read "…back.”." (fixed in `6ced650`, deployed 2026-12-02: NAS at `6ced650`, m6-checks
+        ALL PASS, the live script carries it; rollback `lsc-admin:pre-copyfix` / `app.prev-copyfix` / `pre-copyfix-20261202-084102.db`).
         The paid-files email wasn't sent (no Final approved); its link was checked directly (4 above).
       **Left:**
       - The iPhone check in the Simulator needs full Xcode (only the command-line tools are selected): install it,
