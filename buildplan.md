@@ -388,10 +388,31 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
         The live db has no old-hub link-only version. Its NAS-linked ones (PTC9 Video 1 v1, v2: published, no
         Bunny row) have their files in place in the container; the NAS review route itself wasn't requested,
         and they weren't watched in the portal.
+      - **4 PASSED (2026-12-01).** The paid email's link, built in the container as `masterForEmail` builds it for
+        PTC9 Video 1 v4, first redirected to a Bunny link that **403'd**: Storage tokens were signed over the
+        encoded path and the master's name has spaces. Fixed in `4fd373e` (sign the decoded path), deployed (NAS
+        at `4fd373e`, m6-checks ALL PASS; rollback `lsc-admin:pre-signfix` / `app.prev-signfix` /
+        `pre-signfix-20261201-154512.db`). Now: signed link 302 → `lscclientmedia.b-cdn.net`, the master 206 at its
+        full 368,562,683 bytes; tampered, missing or expired token 410; the bare Bunny URL 403. Photos with a space
+        or accent in their name had the same fault (they fell back to the NAS copy).
+      - **Take offline / Bring back online live, C9 Test, 2026-12-01/02 (the user's OK).** v4 couldn't be approved
+        (its notes were sent on 27 Nov, so it waits for a v5) and Photo test's approval is a draft's, so with the
+        user's OK both items were marked not needed to make C9 Test Complete, then archived. Explanation shown on
+        keyboard focus and in the dialog. Take offline: ~7 s; log "3 version(s) off Bunny"; all 4 rows `offline`,
+        `files_offline_left` empty; Bunny: both Stream videos gone, the collection empty, the project's Storage
+        folder empty. Unarchived: still Offline, Bring back online offered. Both items marked needed again: the
+        paid link then answered **410** "offline" (while not needed it is a 404, checked before offline); View as
+        client (preview): the notice, both items offline with no link and no media, Video 1's page the offline
+        card with the notes kept and no review buttons. Bring back online: nothing missing or refused; the panel
+        went (online and unarchived); settled in ~8.5 min: v4's video and master (737,125,366 / 737,125,366 counted,
+        read + upload) and the 12 photos ready, v3 left `offline` by design (not current). Afterwards: the paid
+        link 302 → master 206 at 368,562,683 bytes; View as client plays v4 as Bunny HLS and shows the 12 photos
+        from Bunny. C9 Test is back as it was (both items needed, unarchived, online), apart from Photo test's
+        draft approval of 1 Dec. Found: unarchived, the note read "…back.”." (fixed locally, not deployed).
+        The paid-files email wasn't sent (no Final approved); its link was checked directly (4 above).
       **Left:**
-      - Take offline / Bring back online on the live server (the user chose not to run it on C9 Test).
-      - 4's paid-email `/hub/download` redirect: **skipped by the user** (needs the client's own approval of v4,
-        which would email them).
+      - The iPhone check in the Simulator needs full Xcode (only the command-line tools are selected): install it,
+        then `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
       - The user's devices: 1 on desktop Safari (also Slice 11's guardrail) and iPhone Safari (Slice 5 used Chrome
         for iOS); 6 with the NAS share mounted on this Mac and LSC Publisher signed in to `app`.
       - `BUNNY_CLEANUP=on` once the user OKs it (it stays a dry run until then).

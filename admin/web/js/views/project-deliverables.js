@@ -303,7 +303,7 @@ const ProjectDeliverables = (() => {
       act = tip('dlv-offline', 'Take offline again…') + onlineBtn;
     } else if (off) {
       note = 'Offline since ' + when(off) + '. The client sees “These files are offline. Ask us and we’ll put them back.”' +
-        (filed() ? ' under Past projects' : '') + '. The masters on the NAS are untouched.';
+        (filed() ? ' under Past projects.' : '') + ' The masters on the NAS are untouched.';
       act = onlineBtn;
     } else {
       note = 'The client still sees this project’s files under Past projects, streamed from Bunny.';
