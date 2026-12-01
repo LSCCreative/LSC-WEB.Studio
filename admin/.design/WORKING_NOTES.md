@@ -253,7 +253,8 @@ reasoning lives in `Project build archive/` (read it only when an item here isn'
   storageUrl), as a reply is built; never store or compare a signed link (the email's set key uses `masterKey`).
   HLS needs the path form with a folder token, or segments 403. An emailed link is never a Bunny link: it is
   `/hub/download/…` (90 days, checked per click by `downloadRefusal`, which F3 extends).
-  Token auth is ON in both pull zones: a token key missing from `.env` breaks playback. `BUNNY_STORAGE_PASSWORD`
+  Token auth is ON in both pull zones: a token key missing from `.env` breaks playback. Bunny checks the token
+  over the DECODED path: sign `a b.jpg`, not `a%20b.jpg` (a master named with a space 403'd live, 2026-12-01). `BUNNY_STORAGE_PASSWORD`
   is `lsc-client-media`'s (Sydney host), not the old `clienthubdata`'s, or every upload 401s.
   `desktop-publisher/` reads the folder reply and the bunny view (`PublisherCore/Models.swift`): renaming a field it
   reads breaks it quietly.

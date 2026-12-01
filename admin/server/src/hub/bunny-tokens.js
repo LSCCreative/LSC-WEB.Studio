@@ -6,7 +6,9 @@
 
      token = "HS256-" + base64url(HMAC-SHA256(key, signaturePath + expires + signingData))
 
-   signaturePath is the URL's path, or token_path when one is given (a directory:
+   signaturePath is the URL's path DECODED ("a b.jpg", not "a%20b.jpg": Bunny checks the
+   decoded one, so a name with a space or an accent 403s otherwise; found live
+   2026-12-01 on a master), or token_path when one is given (a directory:
    every file under it is allowed, which is what lets an HLS player load the
    segments a playlist names). signingData is the token_ parameters, sorted, as
    key=value joined by &, with raw values; in the URL they are URL-encoded. No IP
@@ -41,7 +43,7 @@ function signBunnyUrl(url, key, { expires, directory, pathForm = false }) {
   const signingData = params.map(([k, v]) => `${k}=${v}`).join('&');
   const urlData = params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const hmac = crypto.createHmac('sha256', key);
-  hmac.update(directory || parsed.pathname);
+  hmac.update(directory || decodeURIComponent(parsed.pathname));
   hmac.update(String(expires));
   hmac.update(signingData);
   const token = `HS256-${base64url(hmac.digest())}`;

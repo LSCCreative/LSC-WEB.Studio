@@ -140,7 +140,10 @@ test('the token is Bunny’s advanced one: HMAC-SHA256 over path, expiry and tok
   assert.equal(signBunnyUrl(plain, '', { expires }), plain, 'no key: unsigned, as before Slice 9');
 
   const one = signBunnyUrl(plain, 'k', { expires });
-  assert.equal(one, `https://cdn.example/p/i/v/600/a%20b.jpg?token=${expected('k', '/p/i/v/600/a%20b.jpg', expires)}&expires=${expires}`);
+  // Signed over the decoded path (Bunny's check), sent encoded: a name with a space 403'd live otherwise.
+  assert.equal(one, `https://cdn.example/p/i/v/600/a%20b.jpg?token=${expected('k', '/p/i/v/600/a b.jpg', expires)}&expires=${expires}`);
+  const accented = signBunnyUrl('https://cdn.example/p/i/v/master-t/Caf%C3%A9%20cut.mov', 'k', { expires });
+  assert.ok(accented.includes(`token=${expected('k', '/p/i/v/master-t/Café cut.mov', expires)}&`), 'an accent too');
 
   const dir = signBunnyUrl('https://vz.example/vid-9/playlist.m3u8', 'k', { expires, directory: '/vid-9/', pathForm: true });
   assert.equal(dir, `https://vz.example/bcdn_token=${expected('k', '/vid-9/', expires, 'token_path=/vid-9/')}&token_path=%2Fvid-9%2F&expires=${expires}/vid-9/playlist.m3u8`,
@@ -189,7 +192,7 @@ test('the paid email’s master link goes through hub-api for 90 days; each clic
   assert.equal(target.host, FAKE_BUNNY_SETTINGS.storageCdnHost);
   assert.match(target.pathname, new RegExp(`^/${j.projectId}/${j.item}/${j.versionId}/master-[0-9a-f]{24}/Hero%204K\\.mov$`));
   const targetExpires = Number(target.searchParams.get('expires'));
-  assert.equal(target.searchParams.get('token'), expected(STORAGE_KEY, target.pathname, targetExpires), 'signed with the storage zone’s key');
+  assert.equal(target.searchParams.get('token'), expected(STORAGE_KEY, decodeURIComponent(target.pathname), targetExpires), 'signed with the storage zone’s key, over the decoded path ("Hero 4K.mov")');
   assert.ok(targetExpires >= clock / 1000 + 24 * 3600, 'long enough for a big download');
 
   // A tampered or unsigned link says so in a sentence, and nothing about the file.
