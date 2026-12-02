@@ -573,6 +573,36 @@
   margin-top: var(--space-5);
 }
 
+/* ── Payments (F4) ────────────────────────────────────────────────────────── */
+
+/* What the download gate still waits for, and the NAS review copies: plain lines. */
+.pf-pay-list {
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-7);
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+.pf-pay-list + .pf-notice,
+.pf-words + .pf-notice,
+.pf-notice + .pf-pay-list {
+  margin-top: var(--space-5);
+}
+.panel-body .pf-notice {
+  margin-bottom: 0;
+}
+.pf-pay-acts {
+  margin-top: var(--space-5);
+}
+.pf-pay-acts .btn {
+  min-height: 44px;
+}
+.panel-body .pf-notice + .pf-notice {
+  margin-top: var(--space-4);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-day {
     transition: none;

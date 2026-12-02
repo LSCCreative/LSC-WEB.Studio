@@ -8,7 +8,10 @@
  *     the segments load; the link runs out and a later reply gives a new one;
  *   - the paid email's master link is hub-api's route, good for 90 days, which
  *     sends each click on to Bunny with a link of its own; a bad or old link, or an
- *     item no longer needed, is refused; the email's set key doesn't move with time.
+ *     item no longer needed, is refused; the email's set key doesn't move with time;
+ *   - on a Payment required project the download gate (F3) refuses that link on every
+ *     click until the job is approved and paid, and the portal's reply carries no
+ *     download of any kind meanwhile.
  * Nothing here can reach real data, Bunny or the NAS. */
 
 const test = require('node:test');
@@ -218,4 +221,51 @@ test('the paid email’s master link goes through hub-api for 90 days; each clic
   // After 90 days the emailed link has run out.
   clock += DOWNLOAD_LINK_SECONDS * 1000;
   assert.equal((await on.call(link.pathname + link.search, hubHost)).status, 410);
+});
+
+test('Payment required: the master link is refused until approved and paid; the reply never carries a download', async () => {
+  const j = await job();
+  db.prepare("UPDATE deliverable_versions SET drive_link = 'https://drive.google.com/file/d/gate/view' WHERE id = ?").run(j.versionId);
+  db.prepare('UPDATE projects SET payment_required = 1 WHERE id = ?').run(j.projectId);
+  const link = new URL(on.publisher.masterForEmail(j.versionId).url);
+  const click = () => on.call(link.pathname + link.search, { host: 'hub.example' });
+  const now = nowIso();
+  const addInvoice = (kind, status) => {
+    const id = newId('inv');
+    db.prepare('INSERT INTO invoices (id, project_id, kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, j.projectId, kind, status, now, now);
+    return id;
+  };
+  const setStatus = (id, status) => db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(status, id);
+  /* While shut, nothing in the client's reply is a way to keep a file. */
+  const noDownloadIn = async (why) => {
+    const { text } = await j.review();
+    assert.doesNotMatch(text, /hub\/download|hub\/files|master-|original-|drive\.google/, why);
+  };
+
+  let r = await click();
+  assert.equal(r.status, 403, 'not approved yet');
+  assert.match(r.text, /every item is approved and the invoice is paid/);
+  assert.equal(r.headers.get('location'), null);
+  await noDownloadIn('not approved');
+
+  db.prepare(`INSERT INTO client_approvals (id, project_id, deliverable_id, version_id, kind, stage, version_n, file_name, approved_at)
+              VALUES (?, ?, ?, ?, 'deemed', 'final', 1, 'Hero 4K.mov', ?)`).run(newId('ca'), j.projectId, j.item, j.versionId, now);
+  r = await click();
+  assert.equal(r.status, 403, 'approved, but no invoices at all');
+  assert.match(r.text, /released once the project’s invoice is paid/);
+  await noDownloadIn('no invoices');
+
+  const deposit = addInvoice('deposit', 'sent');
+  const final = addInvoice('final', 'void');
+  assert.equal((await click()).status, 403, 'the final voided, no replacement');
+  const replacement = addInvoice('final', 'sent');
+  setStatus(replacement, 'paid');
+  assert.equal((await click()).status, 403, 'the deposit still unpaid');
+  await noDownloadIn('deposit unpaid');
+
+  setStatus(deposit, 'paid');
+  r = await click();
+  assert.equal(r.status, 302, r.text);
+  assert.equal(new URL(r.headers.get('location')).host, FAKE_BUNNY_SETTINGS.storageCdnHost);
+  assert.equal(db.prepare('SELECT status FROM invoices WHERE id = ?').pluck().get(final), 'void');
 });

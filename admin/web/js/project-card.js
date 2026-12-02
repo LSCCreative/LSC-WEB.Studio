@@ -262,6 +262,13 @@ const ProjectCard = (() => {
       case 'deliverables_expected': return 'Said deliverables are expected after all';
       case 'archived': return 'Archived';
       case 'unarchived': return 'Unarchived, back in Complete';
+      // The Payments panel (F4).
+      case 'payment_required_on': return 'Payment required turned on: downloads wait for payment';
+      case 'payment_required_off': return 'Payment required turned off' + (d.releaseWithdrawn ? ', and the release without payment withdrawn' : '');
+      case 'downloads_released': return 'Files released without a paid invoice';
+      case 'downloads_release_withdrawn': return 'Release without payment withdrawn';
+      case 'downloads_locked': return 'Downloads locked';
+      case 'downloads_unlocked': return 'Downloads unlocked';
       case 'files_offline': return 'Client’s files taken offline' + (d.versions ? ' (' + d.versions + (d.versions === 1 ? ' version' : ' versions') + ' off Bunny)' : '');
       case 'files_online': return 'Client’s files brought back online' + (d.missing ? ', ' + d.missing + ' not on the NAS' : '');
       case 'invoice_sent': return (d.by === 'hnry' ? (d.hnryNumber || d.number || 'Invoice') : (d.number || 'Invoice')) +

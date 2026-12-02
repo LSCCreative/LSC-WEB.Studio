@@ -11,6 +11,12 @@
  *     a paid deposit alone never sends;
  *   - every needed item is approved (the client's approval or a deemed one,
  *     delivery.js itemApproved), and there is at least one.
+ * And the download gate (download-gate.js, F3) is open: this email is the only place
+ * the Drive links and the master links go, and a Drive link can't be taken back, so
+ * nothing goes while Lock downloads is on, or while a Payment required project's
+ * unlock rule isn't met (which asks for more than the two above: a UPID, and the
+ * job's final invoice paid). For every other project the gate is open, so the
+ * email goes exactly as it did before payment existed.
  * It is looked at only when something that can complete it happens: Mark paid,
  * the client's approval in the portal, and the studio's checklist writes (Mark
  * approved, Not needed, a new Drive link). Nothing sweeps old projects, and v32
@@ -40,6 +46,7 @@ const { nowIso, newId } = require('./db');
 const { readSettings } = require('./ratecard');
 const { isEmail, filesReadyEmail, filesSentOwnerEmail, filesNotSentOwnerEmail } = require('./mail');
 const { readChecklist, itemApproved } = require('./delivery');
+const { gateOf } = require('./download-gate');
 const { projectNameOf } = require('./portal-invite');
 const { sydneyDay } = require('./deemed');
 
@@ -79,7 +86,9 @@ const keyPart = (f) => (f.masterKey ? [f.itemId, f.versionId, f.driveLink, f.mas
  * Where a project stands for its files. Pure reads.
  *
  * @returns {null | {
- *   paid: boolean,          every live invoice paid, one of them closing the job
+ *   paid: boolean,          every live invoice paid, one of them closing the job, or
+ *                           the studio released a Payment required project's files (F4)
+ *   released: boolean,      that override
  *   hasClosing: boolean,    a live final, single or legacy invoice exists
  *   unpaid: string[],       the live invoices not yet paid (ids)
  *   approved: boolean,      every needed item approved, and at least one
@@ -93,6 +102,7 @@ const keyPart = (f) => (f.masterKey ? [f.itemId, f.versionId, f.driveLink, f.mas
  *   client: object|null,
  *   email: string,          the client's address, '' when it isn't one
  *   badEmail: string,       what the client has instead, when it isn't an address
+ *   gate: object,           download-gate.js's answer: { open, reason, unpaid }
  *   record: object|null }}  the files_releases row
  */
 function releasePlan(db, projectId, { master = () => null } = {}) {
@@ -121,9 +131,13 @@ function releasePlan(db, projectId, { master = () => null } = {}) {
   const client = p.client_id ? db.prepare('SELECT * FROM clients WHERE id = ?').get(p.client_id) : null;
   const raw = client ? String(client.email || '').trim() : '';
   const email = isEmail(raw) ? raw : '';
+  // The studio's override (F4) stands in for the money on a Payment required project,
+  // as it does in the gate; on any other project it means nothing.
+  const released = p.payment_required === 1 && Boolean(p.downloads_released_at);
   return {
     project: p,
-    paid: live.length > 0 && unpaid.length === 0 && hasClosing,
+    paid: (live.length > 0 && unpaid.length === 0 && hasClosing) || released,
+    released,
     hasClosing,
     unpaid,
     approved: needed.length > 0 && done.length === needed.length,
@@ -135,6 +149,7 @@ function releasePlan(db, projectId, { master = () => null } = {}) {
     email,
     // An address on the client that isn't one, so the studio is told to fix it, not to add one.
     badEmail: raw && !email ? raw : '',
+    gate: gateOf(db, p),
     record: db.prepare('SELECT * FROM files_releases WHERE project_id = ?').get(projectId) || null,
   };
 }
@@ -149,6 +164,9 @@ function releaseView(db, projectId, mailer, { master } = {}) {
   const r = plan.record;
   const current = Boolean(r && r.set_key === plan.setKey);
   return {
+    // A Payment required project (F4): Mark paid's dialog says this payment releases the files.
+    paymentRequired: plan.project.payment_required === 1,
+    released: plan.released,
     hasClosing: plan.hasClosing,
     unpaid: plan.unpaid,
     approved: plan.approved,
@@ -159,6 +177,8 @@ function releaseView(db, projectId, mailer, { master } = {}) {
     noLink: plan.files.filter((f) => !hasAnyLink(f)).map((f) => f.title),
     email: plan.email,
     badEmail: plan.badEmail,
+    // Why the files can't go even once paid and approved (download-gate.js reasons), or null.
+    locked: plan.gate.open ? null : plan.gate.reason,
     mail: Boolean(mailer && mailer.configured),
     // The files as they stand are the client's already (a new set would send again):
     // emailed (`sentOn`, the Sydney day), or the job was done before C10 (`baseline`).
@@ -232,6 +252,11 @@ function createFilesRelease(db, env) {
       }
       return { sent: false, reason: 'gave_up' };
     }
+    // Shut (Lock downloads, or the payment rule): nothing is recorded. What opens it may
+    // call no check (a UPID added to the quote), so the hourly pass looks at every live
+    // Payment required project, and the files go within the hour of it opening. Below
+    // the give-up notice above, which is the studio's and owes nothing to the gate.
+    if (!plan.gate.open) return { sent: false, reason: 'locked', locked: plan.gate.reason };
     // An update when an earlier set reached the client (a baseline's too: they had it).
     const update = Boolean(rec && rec.sent_at);
     const base = { project_id: projectId, set_key: plan.setKey, sent_at: rec ? rec.sent_at : null, updated_at: at };
@@ -317,12 +342,17 @@ function createFilesRelease(db, env) {
     return Promise.race([check(projectId), late]).finally(() => clearTimeout(timer));
   }
 
-  /** The hourly pass: retries a failed send, sends once a client's email is fixed, and
-      retries the studio's give-up notice if that didn't reach them. */
+  /** The hourly pass: retries a failed send, sends once a client's email is fixed,
+      retries the studio's give-up notice if that didn't reach them, and sends what the
+      download gate held back once it opens (every live Payment required project: a
+      check that finds nothing new costs a few reads). The Payments panel's writes
+      (F4: Unlock downloads, the override) check their project at once. */
   async function runDue() {
     const rows = db.prepare(`
       SELECT project_id FROM files_releases
        WHERE status IN ('failed', 'no_email') OR (status = 'gave_up' AND owner_told = 0)
+      UNION
+      SELECT id FROM projects WHERE payment_required = 1 AND archived_at IS NULL
     `).all();
     const out = { sent: 0, failed: 0 };
     for (const r of rows) {

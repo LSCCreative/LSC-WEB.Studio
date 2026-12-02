@@ -19,6 +19,7 @@ const { sendRequest, pendingFor, latestFor, cancelPending, addSend, sydneyDate }
 const { inviteView } = require('../portal-invite');
 const { deemedClocks } = require('../deemed');
 const { remindersOf } = require('../deemed-reminders');
+const { paymentsView } = require('../payments');
 
 /* `{ [itemId]: clock }` for the folder: the version it's on, its days, whether the
    studio may Mark approved yet (`due`), and the client's reminder, if one was tried. */
@@ -365,6 +366,8 @@ function readFolder(db, id, today) {
   const signedOff = db.prepare('SELECT * FROM agreement_evidence WHERE project_id = ?').get(hubIdOf(db, id) || id);
   return {
     project,
+    // The Payments panel (F4): the download gate in words, the controls, the terms.
+    payments: paymentsView(db, p, delivery.deliverables),
     invite: inviteView(db, p),
     // Each item's deemed-approval clock (C7), while its newest Final waits on the client.
     deemed: deemedView(db, p.id, today),
@@ -1142,6 +1145,92 @@ function registerProjectRoutes(app, db, opts = {}) {
       db.prepare('UPDATE projects SET archived_at = NULL, updated_at = ? WHERE id = ?').run(now, p.id);
       logActivity(db, p.id, 'unarchived', {}, now);
     })();
+    return folderReply(req, res);
+  });
+
+  /* ── The Payments panel (merged-admin F4; brief, Payment) ──────────────────
+     Three switches, each answering the folder: Payment required, the override that
+     releases the files without a paid invoice, and Lock downloads. None touches an
+     invoice. Accepted projects only: before that there is nothing to deliver. Each
+     write that could open the gate looks at the files email at once (files-release.js),
+     so a release or an unlock sends what was held back without waiting for the hour. */
+  const filesCheck = (req, projectId) => {
+    const release = req.app.locals.filesRelease;
+    if (release) setImmediate(() => release.check(projectId));
+  };
+  function paymentsTarget(req, res) {
+    const p = projectFor(req, res);
+    if (!p) return null;
+    if (!p.accepted_at || p.declined_at) {
+      res.status(409).json({ error: 'not_accepted', message: 'Payments open once the quote is accepted.' });
+      return null;
+    }
+    return p;
+  }
+  const flagOf = (req, res, name) => {
+    const v = (req.body || {})[name];
+    if (typeof v !== 'boolean') {
+      res.status(400).json({ error: 'bad_request', message: `Send { ${name}: true or false }.` });
+      return null;
+    }
+    return v;
+  };
+
+  /* Payment required on or off: { on }. Off also withdraws the override, which means
+     nothing without it and mustn't come back unseen if it's turned on again. The
+     warning about older terms is the panel's to show; the server takes the studio's word. */
+  app.post('/api/projects/:id/payment-required', (req, res) => {
+    const p = paymentsTarget(req, res);
+    if (!p) return undefined;
+    const on = flagOf(req, res, 'on');
+    if (on === null) return undefined;
+    if ((p.payment_required === 1) === on) return folderReply(req, res);
+    const now = nowIso();
+    db.transaction(() => {
+      db.prepare(`UPDATE projects SET payment_required = ?, downloads_released_at = CASE WHEN ? THEN downloads_released_at END,
+                    updated_at = ? WHERE id = ?`).run(on ? 1 : 0, on ? 1 : 0, now, p.id);
+      logActivity(db, p.id, on ? 'payment_required_on' : 'payment_required_off',
+        !on && p.downloads_released_at ? { releaseWithdrawn: true } : {}, now);
+    })();
+    if (!on) filesCheck(req, p.id);
+    return folderReply(req, res);
+  });
+
+  /* The override: { released }. Payment required projects only: on any other the
+     gate doesn't wait for money. */
+  app.post('/api/projects/:id/downloads-release', (req, res) => {
+    const p = paymentsTarget(req, res);
+    if (!p) return undefined;
+    const released = flagOf(req, res, 'released');
+    if (released === null) return undefined;
+    if (released && p.payment_required !== 1) {
+      return res.status(409).json({ error: 'not_required', message: 'Payment isn’t required on this project, so there’s nothing to release.' });
+    }
+    if (Boolean(p.downloads_released_at) === released) return folderReply(req, res);
+    const now = nowIso();
+    db.transaction(() => {
+      db.prepare('UPDATE projects SET downloads_released_at = ?, updated_at = ? WHERE id = ?').run(released ? now : null, now, p.id);
+      logActivity(db, p.id, released ? 'downloads_released' : 'downloads_release_withdrawn', {}, now);
+    })();
+    if (released) filesCheck(req, p.id);
+    return folderReply(req, res);
+  });
+
+  /* Lock downloads: { locked }. Removes access without touching an invoice, and can't
+     recall what was already downloaded (the panel says so). */
+  app.post('/api/projects/:id/downloads-lock', (req, res) => {
+    const p = paymentsTarget(req, res);
+    if (!p) return undefined;
+    const locked = flagOf(req, res, 'locked');
+    if (locked === null) return undefined;
+    if ((p.downloads_locked === 1) === locked) return folderReply(req, res);
+    const now = nowIso();
+    db.transaction(() => {
+      db.prepare('UPDATE projects SET downloads_locked = ?, downloads_locked_at = ?, updated_at = ? WHERE id = ?')
+        .run(locked ? 1 : 0, locked ? now : null, now, p.id);
+      logActivity(db, p.id, locked ? 'downloads_locked' : 'downloads_unlocked', {}, now);
+    })();
+    if (!locked) filesCheck(req, p.id);
     return folderReply(req, res);
   });
 

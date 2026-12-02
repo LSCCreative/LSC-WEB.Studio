@@ -1006,6 +1006,9 @@ const InvoiceView = (() => {
     if (!f.approved) return 'Their files go to the client by email once every item is approved (' + f.open + ' still to go).';
     // Everything approved was delivered by the old hub: nothing new to send.
     if (f.nothingNew) return '';
+    // The download gate (F3): this payment clears an unpaid reason, since it pays the
+    // last invoice owed; any other reason keeps the gate shut after it.
+    if (f.locked && f.locked !== 'final_unpaid' && f.locked !== 'invoice_unpaid') return lockedNote(f.locked);
     if (!f.mail) return 'Email isn’t set up, so the client’s files won’t be emailed.';
     if (f.badEmail) {
       return 'The client’s email address (' + f.badEmail + ') isn’t a valid address, so their files can’t go yet. Fix it in their details and they go within the hour.';
@@ -1017,6 +1020,24 @@ const InvoiceView = (() => {
     return 'Marking it paid emails ' + f.email + ' their files, and you get a copy.' + missing;
   }
 
+  /* Marking this invoice paid opens a Payment required project's download gate (F4;
+     brief: Mark paid "confirms first that it releases the client's files"): it is the
+     last invoice owed, every item is approved, and nothing but the money held it. */
+  function releasesFiles(inv) {
+    const f = data.filesRelease;
+    if (!f || !f.paymentRequired || !f.hasClosing || !f.approved) return false;
+    if (f.unpaid.length !== 1 || f.unpaid[0] !== inv.id) return false;
+    return f.locked === 'final_unpaid' || f.locked === 'invoice_unpaid';
+  }
+
+  /* Why the download gate keeps the client's files back after this payment. They go
+     within the hour of it opening (the files pass looks at payment projects hourly). */
+  function lockedNote(reason) {
+    if (reason === 'no_upid') return 'This project has no UPID, so the client’s files won’t be emailed until it has one (then within the hour).';
+    if (reason === 'downloads_locked') return 'Downloads are locked on this project, so the client’s files won’t be emailed until you unlock them.';
+    return 'Downloads stay locked on this project after this payment, so the client’s files won’t be emailed yet.';
+  }
+
   /* After Mark paid: what happened to the files, in words that match it. */
   function filesSaid(reply) {
     const r = reply.files;
@@ -1024,6 +1045,7 @@ const InvoiceView = (() => {
     if (r.sent) return ' ' + (r.update ? 'Updated files' : 'Files') + ' emailed to ' + r.to + '.';
     if (r.reason === 'failed') return ' The files email didn’t go; it’ll try again within the hour.';
     if (r.reason === 'gave_up') return ' The files email didn’t go. Send the client their files by hand.';
+    if (r.reason === 'locked') return ' ' + lockedNote(r.locked);
     if (r.reason === 'sending') return ' The files email is still sending; the project’s Activity says when it has gone.';
     if (r.reason === 'no_email') {
       return r.badEmail ? ' The client’s email address isn’t valid, so their files haven’t gone.' : ' The client has no email address, so their files haven’t gone.';
@@ -1035,6 +1057,7 @@ const InvoiceView = (() => {
     const inv = data.invoice;
     const amount = fmt(inv.amountDue);
     const files = filesNote(inv);
+    const releases = releasesFiles(inv);
     ProjectFolder.dialog(opener, {
       title: 'Mark ' + (inv.number || 'invoice') + ' paid',
       body:
@@ -1045,9 +1068,13 @@ const InvoiceView = (() => {
         '<fieldset class="pfd-choice"><legend>Paid by</legend>' +
         '<label><input type="radio" name="pfd-via" value="bank" checked><span>Bank transfer</span></label>' +
         '<label><input type="radio" name="pfd-via" value="card"><span>Card</span></label></fieldset>' +
+        (releases
+          ? '<p class="pfd-text pfd-files"><strong>This releases the client’s files.</strong> Payment is required on this project and this is the last invoice owed, ' +
+            'so their files go to them and can’t be recalled once they have them. Only mark it paid once the money is in.</p>'
+          : '') +
         (files ? '<p class="pfd-text pfd-files">' + esc(files) + '</p>' : ''),
       describe: true,
-      confirm: 'Mark paid',
+      confirm: releases ? 'Mark paid and release files' : 'Mark paid',
       focus: 'pfd-paid',
       run: async (b) => {
         const paidAt = dlgValue('pfd-paid');

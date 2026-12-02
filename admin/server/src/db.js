@@ -1174,6 +1174,13 @@ const MIGRATIONS = [
       require('./migrations/v37-bunny-cleanup').migrateV37(db);
     },
   },
+  {
+    version: 38,
+    name: 'projects.downloads_locked, downloads_released_at, payment_claimed_at (F4: Lock downloads, the override, "I\'ve paid")',
+    up(db) {
+      require('./migrations/v38-payments').migrateV38(db);
+    },
+  },
 ];
 
 /**

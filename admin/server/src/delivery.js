@@ -17,6 +17,7 @@
 
 const { newId } = require('./db');
 const { normEmail } = require('./clients');
+const { owedReason } = require('./download-gate');
 
 /* The most items one quoted line opens. A quantity is typed by hand; a slip
    ("300 × Cut-down") shouldn't fill a checklist the studio has to clear. */
@@ -178,7 +179,7 @@ const CLOSING_KINDS = ['final', 'single', 'legacy'];
  *
  * @param {object} input
  *   money       projects.js projectStage's `stage` (draft|sent|declined|accepted|invoiced|paid)
- *   project     { upid, archivedAt, noDeliverablesAt, paymentRequired, paymentClaimedAt, downloadsLocked }
+ *   project     { upid, archivedAt, noDeliverablesAt, paymentRequired, paymentClaimedAt, downloadsLocked, releasedAt }
  *   items       [{ notNeeded, approved, awaitingClient, notesSubmitted }] — the checklist
  *   invoices    [{ kind, status }] — the project's invoices
  *   signed      the client signed the accepted quote (no flag when true)
@@ -191,8 +192,14 @@ const CLOSING_KINDS = ['final', 'single', 'legacy'];
  * only when the studio said none are expected (`noDeliverablesAt`), so an
  * empty checklist never completes a project and asks for an item instead.
  * With payment not required, approval is enough to complete (brief, Job
- * lifecycle). Payment claimed and Lock downloads arrive with F4/F5; until
- * then their inputs are absent and those rows never match.
+ * lifecycle). With it required, the money half of the download gate decides
+ * (download-gate.js paymentReason), so the state never says Complete while the
+ * client's files are locked: a paid deposit alone is still Send invoice, and a
+ * project paid in full with no UPID reads as Downloads locked (the `no_upid` flag
+ * says why); one with no UPID and money owed reads as owing, as any other.
+ * The studio's override (F4, `releasedAt`) settles the money as the gate does
+ * (download-gate.js owedReason). Lock downloads (F4) reads as Downloads locked once
+ * nothing else is owed; Payment claimed's input is F5's button.
  */
 function deliveryState(input) {
   const { money, project = {}, items = [], invoices = [], signed = false } = input;
@@ -224,7 +231,9 @@ function deliveryState(input) {
   }
 
   // Everything approved or not needed.
-  if (project.paymentRequired && money !== 'paid') {
+  const owed = project.paymentRequired ? owedReason(project, invoices) : null;
+  if (owed && owed.reason === 'no_upid') return at('downloads_locked');
+  if (owed) {
     // Scheduled is sent as far as the studio goes: it is queued, nothing to do.
     const billed = invoices.filter((i) => i.status !== 'void' && CLOSING_KINDS.includes(i.kind));
     if (!billed.some((i) => i.status === 'scheduled' || i.status === 'sent' || i.status === 'paid')) {
@@ -400,6 +409,7 @@ function stateOf(p, money, invoices, deliverables, signed) {
       paymentRequired: p.payment_required === 1,
       paymentClaimedAt: p.payment_claimed_at,
       downloadsLocked: p.downloads_locked === 1,
+      releasedAt: p.downloads_released_at || null,
     },
     items,
     invoices: invoices || [],

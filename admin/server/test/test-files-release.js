@@ -6,8 +6,9 @@
  * client, with a copy to the studio; the same set never goes twice; a deposit alone
  * never sends; a void invoice doesn't count; a deemed approval counts; a client
  * with no email is told to the studio and sent once an address is added; a failed
- * send is retried; a new Final approved afterwards sends an update. A throwaway
- * database and folder. */
+ * send is retried; a new Final approved afterwards sends an update. On a Payment
+ * required project the download gate (F3) has to be open too: nothing goes, and
+ * nothing is recorded, while it is shut. A throwaway database and folder. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -458,4 +459,74 @@ test('a job with no needed items has nothing to send, and the dialog says nothin
   const r = await j.pay(j.inv.single);
   assert.equal(r.body.files.reason, 'not_approved');
   assert.equal(filesTo(j.email).length, 0);
+});
+
+test('Payment required: paid and approved but the gate shut (no UPID), nothing goes until it opens', async () => {
+  const j = await job({ links: true });
+  db.prepare('UPDATE projects SET payment_required = 1 WHERE id = ?').run(j.projectId);
+  await j.approve(j.items[0]);
+  await j.approve(j.items[1]);
+  await j.pay(j.inv.deposit);
+  const upid = db.prepare('SELECT upid FROM projects WHERE id = ?').pluck().get(j.projectId);
+  db.prepare('UPDATE projects SET upid = NULL WHERE id = ?').run(j.projectId);
+  db.prepare("UPDATE invoices SET status = 'paid', paid_at = '2026-11-25' WHERE id = ?").run(j.inv.final);
+
+  assert.deepEqual(await release.check(j.projectId), { sent: false, reason: 'locked', locked: 'no_upid' });
+  assert.equal(filesTo(j.email).length, 0, 'no Drive link goes while it is shut');
+  assert.equal(j.record(), undefined, 'nothing recorded, so it goes once the gate opens');
+  assert.equal((await j.invoiceView(j.inv.final)).filesRelease.locked, 'no_upid', 'the studio’s screen says why');
+
+  // Adding a UPID calls no check: the hourly pass finds it.
+  db.prepare('UPDATE projects SET upid = ? WHERE id = ?').run(upid, j.projectId);
+  const pass = await release.runDue();
+  assert.ok(pass.sent >= 1, 'the hourly pass sent it');
+  assert.equal(filesTo(j.email).length, 1);
+  await release.runDue();
+  assert.equal(filesTo(j.email).length, 1, 'and only once');
+  assert.equal((await j.invoiceView(j.inv.final)).filesRelease.locked, null);
+});
+
+test('Payment required: an unpaid deposit keeps the files back, as it always has', async () => {
+  const j = await job({ links: true });
+  db.prepare('UPDATE projects SET payment_required = 1 WHERE id = ?').run(j.projectId);
+  await j.approve(j.items[0]);
+  await j.approve(j.items[1]);
+  const fin = await j.pay(j.inv.final);
+  assert.equal(fin.body.files.reason, 'not_paid');
+  assert.equal((await j.invoiceView(j.inv.deposit)).filesRelease.locked, 'invoice_unpaid');
+  assert.equal(filesTo(j.email).length, 0);
+  const dep = await j.pay(j.inv.deposit);
+  assert.equal(dep.body.files.sent, true);
+});
+
+test('Payment required: the hourly pass leaves archived projects alone', async () => {
+  const j = await job({ links: true });
+  db.prepare('UPDATE projects SET payment_required = 1 WHERE id = ?').run(j.projectId);
+  // Paid and approved behind the app's back (no check runs), then archived.
+  j.deem(j.items[0]);
+  j.deem(j.items[1]);
+  db.prepare("UPDATE invoices SET status = 'paid', paid_at = '2026-11-25' WHERE project_id = ?").run(j.projectId);
+  db.prepare('UPDATE projects SET archived_at = ? WHERE id = ?').run(nowIso(), j.projectId);
+  await release.runDue();
+  assert.equal(filesTo(j.email).length, 0, 'an archived project is never swept');
+  assert.equal(j.record(), undefined);
+});
+
+test('Payment required: a give-up notice that didn’t reach the studio is still tried while the files are locked', async () => {
+  const j = await job({ links: true });
+  db.prepare('UPDATE projects SET payment_required = 1 WHERE id = ?').run(j.projectId);
+  j.deem(j.items[0]);
+  j.deem(j.items[1]);
+  db.prepare("UPDATE invoices SET status = 'paid', paid_at = '2026-11-25' WHERE project_id = ?").run(j.projectId);
+  const { setKey } = releasePlan(db, j.projectId);
+  db.prepare(`INSERT INTO files_releases (project_id, set_key, status, to_email, attempts, error, owner_told, sent_at, updated_at)
+              VALUES (?, ?, 'gave_up', ?, ?, 'SMTP said no', 0, NULL, ?)`).run(j.projectId, setKey, j.email, MAX_ATTEMPTS, nowIso());
+  db.prepare('UPDATE projects SET upid = NULL WHERE id = ?').run(j.projectId);
+  assert.equal(releasePlan(db, j.projectId).gate.reason, 'no_upid', 'locked');
+
+  const before = ownerMail(j).length;
+  await release.runDue();
+  assert.equal(j.record().owner_told, 1, 'the studio heard it gave up');
+  assert.equal(ownerMail(j).length, before + 1);
+  assert.equal(filesTo(j.email).length, 0, 'and the client still gets nothing');
 });

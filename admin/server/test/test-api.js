@@ -3123,7 +3123,17 @@ test('R1: the state model reads its table top down, flags beside the badge', () 
   assert.equal(badge({ money: 'invoiced', items: [ok], project: pay, invoices: [{ kind: 'single', status: 'sent' }] }), 'payment_due');
   assert.equal(badge({ money: 'invoiced', items: [ok], project: { ...pay, paymentClaimedAt: 'x' }, invoices: [{ kind: 'final', status: 'sent' }] }), 'payment_claimed');
   assert.equal(badge({ money: 'paid', items: [ok], project: pay, invoices: [{ kind: 'single', status: 'paid' }] }), 'complete');
-  assert.equal(badge({ money: 'paid', items: [ok], project: { ...pay, downloadsLocked: true } }), 'downloads_locked');
+  assert.equal(badge({ money: 'paid', items: [ok], project: { ...pay, downloadsLocked: true }, invoices: [{ kind: 'single', status: 'paid' }] }), 'downloads_locked');
+  // The download gate's money rule (F3): a paid deposit alone is not paid for the files,
+  // an unpaid deposit beside a paid final is still owed, and no UPID holds the files.
+  assert.equal(badge({ money: 'paid', items: [ok], project: pay, invoices: [{ kind: 'deposit', status: 'paid' }] }), 'send_invoice');
+  assert.equal(badge({ money: 'invoiced', items: [ok], project: pay, invoices: [{ kind: 'deposit', status: 'sent' }, { kind: 'final', status: 'paid' }] }), 'payment_due');
+  const noUpid = S({ money: 'paid', items: [ok], project: { paymentRequired: true }, invoices: [{ kind: 'final', status: 'paid' }] });
+  assert.deepEqual([noUpid.badge, noUpid.flags.includes('no_upid')], ['downloads_locked', true]);
+  // With money still owed, no UPID reads as owing, as any other project does (the flag says why).
+  const noUpidUnbilled = S({ money: 'accepted', items: [ok], project: { paymentRequired: true }, invoices: [] });
+  assert.deepEqual([noUpidUnbilled.badge, noUpidUnbilled.flags.includes('no_upid')], ['send_invoice', true]);
+  assert.equal(badge({ money: 'invoiced', items: [ok], project: { paymentRequired: true }, invoices: [{ kind: 'final', status: 'sent' }] }), 'payment_due');
   // Scheduled is queued: nothing for the studio to send.
   assert.equal(badge({ money: 'accepted', items: [ok], project: pay, invoices: [{ kind: 'final', status: 'scheduled' }] }), 'payment_due');
   // A void final doesn't count as sent.

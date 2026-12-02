@@ -5,6 +5,18 @@
 
 ## BUILD: merged admin + paid delivery. On branch `merged-admin`, P1-P4 and M1-M6 done, live
 
+**F4 DONE 2026-12-03, not committed, not deployed (F3 isn't either):** schema **v38** (`downloads_locked`/`_at`, `downloads_released_at`, `payment_claimed_at`), `admin/server/src/payments.js` (the folder's `payments`: gate, `waiting`, terms, NAS-review items), routes `payment-required` / `downloads-release` / `downloads-lock` in `routes/projects.js`, the override in `download-gate.js owedReason` (money only) shared by `delivery.js` and `files-release.js`, publish refused `nas_review_refused` and the portal's NAS review closed on payment projects (`routes/deliverables.js`, `hub/routes.js`), Needs you `paid_claim` + money rows opening Payments, the Payments tab in `web/js/views/project-folder.js` (+ CSS), Mark paid's release wording in `invoice.js`. 1246/1246. Checked on scratch (reseeded 2026-12-03: macOS had cleared `/tmp/lsc-admin-scratch`; now two projects, C3-0001 payment demo, C3-0002 not) at desktop and 375 px. F1's clause 3 must contain "released on payment in full" (`RELEASE_ON_PAYMENT`). Payment required default-on for new projects waits for F1/F7. Deploy: NAS first (v38 on a copy of the backup), then Pages has nothing new. **Next: F5 Build the client's payment step | Model: Opus 5.5 | Effort: High** (F1, F2 still the user's).
+
+**F3 DONE 2026-12-02, not committed, not deployed:** the download gate `admin/server/src/download-gate.js`
+(brief's unlock rule; Payment required off = open, so existing projects are unchanged). Wired into
+`/hub/download` (per click), `/hub/files/<token>` (any file a project's version uses, photo folders too) and the
+paid email (`files-release.js`, `reason: 'locked'`, not recorded; the hourly pass checks every live payment
+project); Mark paid's dialog (`web/js/views/invoice.js`) says when a lock keeps files back. `/hub/files` gates the
+closest project's folder (a top-level folder only its own files; own `files` rate limit). `deliveryState` shares the
+gate's money rule (`paymentReason`). Two review rounds fixed, 1232/1232. No migration: `downloads_locked` and
+the override are F4's columns (the gate reads `downloads_locked` already). Deploy: NAS (no migration), then
+nothing on Pages (no portal change).
+
 **Client PIN (side feature) LIVE 2026-11-27:** NAS at `cd81652` (v34, ALL PASS; rollback `lsc-admin:pre-pin`, `app.prev-pin`, backup `backups/pre-pin-20261127-102917.db`), Pages from PR #4 (`e227f3d`). Review fixes in: no obvious ones, once only, no password fields, no invite retry after a PIN. **PIN changed to 4 digits 2026-11-27 (user's call), plus the review fixes: schema v35 `portal_code_failures` (wrong tries survive restarts; 10/15 min and 30/day; a studio reset clears them), a wider obvious-PIN check, the server taking 6 too for old pages (`PIN_ACCEPTED`, narrow later), a 4-digit PIN signing in after a 900 ms pause. Tests 1163 pass, checked locally on the scratch DB (migrated to v35). LIVE 2026-11-27: NAS at `0e38782`, schema v35 (ran clean on a copy of the backup first), m6-checks ALL PASS; rollback image `lsc-admin:pre-v35`, folder `app.prev-v35`, backup `backups/pre-v35-20261127-133955.db`. Pages via PR #5, live page checked.** Checked on the user's iPhone 2026-11-27. Not yet checked on a real iPhone. Schema **v34**
 (`client_logins.code_chosen_at`), `POST /hub/pin`, `choosePin` on `/hub/auth` and `/hub/session`; the portal's
 PIN dialog lives in `#pin-host` (outside `#app`, page inert behind it, no skip, never in a preview). Tests:
