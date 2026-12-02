@@ -316,8 +316,8 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
 
 ### Part F — Cost control & close-out (merge task B5)
 
-- [ ] Slice 11: **[API + ADMIN + PORTAL]** Cleanup, plus Take offline. **Built 2026-11-28, not deployed; only the
-      desktop Safari player check is left** (the guardrail; it needs the user's Safari, so it can go with Slice 12's):
+- [x] Slice 11: **[API + ADMIN + PORTAL]** Cleanup, plus Take offline. **Done 2026-12-02:** live since 2026-11-28/29
+      (NAS, then Pages #8); the desktop Safari player check passed 2026-12-02 (the user, on C9 Test v5). Built:
       schema v37, `src/bunny-cleanup.js`, routes `POST /api/projects/:id/files-offline|files-online`, the
       Deliverables tab's Client's files panel, the portal's offline state, and the review's 9 fixes. 1204 server
       tests (17 in `test-bunny-cleanup.js`); checked on scratch at 375 px and desktop; player contract re-run in
@@ -346,7 +346,7 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
       client reply carries no Bunny URL while offline, bring back republishes, a NAS file
       gone is reported. | Model: Opus 5.5 | Effort: High
 
-- [ ] Slice 12: Full verification + docs. Run every acceptance criterion in
+- [x] Slice 12: Full verification + docs. Run every acceptance criterion in
       `feature-spec.md` live. Grep the repo, the portal and the widget for key-shaped
       strings. Update `client-hub-docs/NAS-DELIVERABLES.md` (publishing, the tables, the
       webhook, signed links, retention), the admin's `.design/WORKING_NOTES.md` traps and
@@ -412,10 +412,25 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
         ALL PASS, the live script carries it; rollback `lsc-admin:pre-copyfix` / `app.prev-copyfix` / `pre-copyfix-20261202-084102.db`).
         The paid-files email wasn't sent (no Final approved); its link was checked directly (4 above).
       **Left:**
-      - The iPhone check in the Simulator needs full Xcode (only the command-line tools are selected): install it,
-        then `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
-      - The user's devices: 1 on desktop Safari (also Slice 11's guardrail) and iPhone Safari (Slice 5 used Chrome
-        for iOS); 6 with the NAS share mounted on this Mac and LSC Publisher signed in to `app`.
+      - **iPhone (part of 1): taken as covered, the user's call 2026-12-02 (no Xcode install).** Slice 5 ran live on
+        the user's iPhone in Chrome for iOS, which is WebKit with the system's native HLS player (the same engine
+        and player as iPhone Safari): v4 played inline and a note went in. The contract also ran at 375 px in
+        Chromium (Slices 4, 11). Not run: iPhone Safari itself.
+      - **6 PASSED 2026-12-02.** The user, with LSC Publisher signed in to `app` and the NAS share mounted, dropped
+        a video on C9 Test's Video 1: v5 (Final, the file on the share) added 22:43Z, sent to Bunny, published
+        22:49Z; Stream video and its 737 MB master (read + upload) ready; no `.lscpart` left. View as client: v5
+        plays as Bunny HLS with its poster, Comment revisions and Approve content offered. The admin never opened
+        the share or the browser for it. On the way: the app showed nothing when opened (menu bar only, and macOS
+        hid its icon), so it now opens its window on launch and on reopen; a Desktop link to
+        `desktop-publisher/dist/LSC Publisher.app`; and `build-app.sh` builds against the macOS 26.x SDK when only
+        the Command Line Tools are installed (the 27 SDK's SwiftUI macros need Xcode; `swift test` too, so the
+        Swift tests weren't re-run).
+      - **1 PASSED 2026-12-02:** desktop Safari, the user on the live portal (C9 Test Video 1 v5, Bunny HLS): no pill
+        before Comment revisions, stamp / re-stamp / play clears, Add note saves without a reload, Approve hidden
+        with the panel open, the stamp on the frame shown; the test note removed (none left on C9 Test). Chrome
+        (Slices 4, 11) and the iPhone (Slice 5, Chrome for iOS = WebKit) as recorded above.
+      **Slice 12 DONE 2026-12-02.** Every acceptance criterion passed (1-8), with the limits written above. Left
+      for later, not criteria: `BUNNY_CLEANUP=on` on the user's OK; the RTF with likely keys in Drive.
       - `BUNNY_CLEANUP=on` once the user OKs it (it stays a dry run until then).
       - Not a criterion: `client-hub-docs/Bunny.Net Storage zone & Pull Zone Details.rtf` has key labels (likely
         keys) in a Drive-synced folder; gitignored, but worth moving into 1Password and deleting.
