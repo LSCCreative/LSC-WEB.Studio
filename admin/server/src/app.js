@@ -27,7 +27,7 @@ const { registerRecoveryRoutes, registerAccountRoutes } = require('./routes/acco
 const { registerGoogleOAuthRoutes, registerGoogleRoutes } = require('./routes/google');
 const { createGoogleSync } = require('./google-sync');
 const { createMailer } = require('./mail');
-const { notesSubmitted } = require('./owner-notices');
+const { notesSubmitted, paymentClaimed } = require('./owner-notices');
 const { createDeemedReminders } = require('./deemed-reminders');
 const { createFilesRelease } = require('./files-release');
 const { createOutbox } = require('./sends');
@@ -185,6 +185,10 @@ function createApp(db, opts = {}) {
     }, ev),
     // The client's approval may be the last thing the job waited on: their files go (C10).
     onApproved: (ev) => app.locals.filesRelease && app.locals.filesRelease.check(ev.projectId),
+    // "I've paid" (F5): the studio hears by email as well as in Needs you.
+    onPaymentClaimed: (ev) => paymentClaimed(db, {
+      mailer: app.locals.mailer, appUrl: appUrlOf(opts.appUrl !== undefined ? opts.appUrl : config.appUrl),
+    }, ev),
   });
 
   app.use(portalHostOnly(hub ? hostnameOf(hub.publicBaseUrl) : ''));

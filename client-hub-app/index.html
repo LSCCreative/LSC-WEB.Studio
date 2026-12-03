@@ -292,6 +292,22 @@
     .tab{ min-height:var(--touch-min); }
     .link{ display:inline-block; padding:var(--space-4) 0; }
   }
+  /* ---- Payment (F5): the payment block, the locked block, Final delivery ----
+     One column at every width, 44px targets; the amount is the biggest thing in the
+     block so it reads before anything below it. */
+  .pay-block{ border-color:var(--color-accent-primary); }
+  .pay-amount{ font-size:var(--font-size-2xl, 2rem); line-height:1.1; margin:var(--space-4) 0 var(--space-5); }
+  .pay-facts{ display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-8); margin:0 0 var(--space-6); }
+  .pay-facts dt{ font:var(--eyebrow-font); letter-spacing:var(--letter-spacing-wide); text-transform:uppercase; color:var(--eyebrow-color); }
+  .pay-facts dd{ margin:var(--space-2) 0 0; }
+  .pay-block .btn, .file-row .btn, .locked-block .btn{ min-height:var(--touch-min, 44px); }
+  .pay-actions{ display:flex; flex-direction:column; gap:var(--space-4); margin-top:var(--space-6); }
+  .locked-block .locked-title{ margin:0 0 var(--space-2); font-size:var(--font-size-md); }
+  .file-list{ display:grid; gap:var(--space-5); }
+  .file-row .file-actions{ display:flex; flex-wrap:wrap; gap:var(--space-4); margin-top:var(--space-5); }
+  @media (max-width:767px){
+    .file-row .file-actions .btn{ width:100%; }
+  }
   /* ---- View as client (C8): the studio's read-only preview ----
      Fixed to the foot, so it never fights the sticky topbar, and above dialogs (a
      preview's Approve or Send is refused, and the bar says why before it's tried).
@@ -383,6 +399,9 @@ function portalProject(view){
     // Taken offline by the studio (Bunny Slice 11): every version's review is { type: 'offline' }, with no link.
     filesOffline: !!view.filesOffline,
     invoices: Array.isArray(view.invoices) ? view.invoices : [],
+    // F5: what's owed while the job waits on money ({ state, invoice, via }), and whether Final delivery opens.
+    payment: view.payment || null,
+    finalReady: !!view.finalReady,
     agreement: view.agreement || null,
     hourlyRate: view.hourlyRate || null,
     items: (view.deliverables || []).map(d => ({ id: d.id, title: d.title || '', status: d.status })),
@@ -553,11 +572,13 @@ function parseRoute(hash){
   if((m = /^\/p\/([^/]+)\/d\/([^/]+)(?:\/(\d{1,4}))?\/?$/.exec(h))) {
     return { name:'review', projectId: decodeURIComponent(m[1]), itemId: decodeURIComponent(m[2]), photo: m[3] ? Number(m[3]) : null };
   }
+  if((m = /^\/p\/([^/]+)\/final\/?$/.exec(h))) return { name:'final', projectId: decodeURIComponent(m[1]) };
   if((m = /^\/p\/([^/]+)\/?$/.exec(h))) return { name:'project', projectId: decodeURIComponent(m[1]) };
   return { name:'dashboard' };
 }
 const projectHash = (id) => '#/p/' + encodeURIComponent(id);
 const reviewHash = (id, itemId) => projectHash(id) + '/d/' + encodeURIComponent(itemId);
+const finalHash = (id) => projectHash(id) + '/final';
 function go(hash){
   if(location.hash === hash) route(); else location.hash = hash;
 }
@@ -624,7 +645,10 @@ let state = {
   showPast: false,         // Past projects expanded on the dashboard
   cache: {},               // project id → portalProject(), for this page's life (keeps notes made here)
   project: null,           // the one on screen
-  clientScreen: 'landing', // landing | asset
+  clientScreen: 'landing', // landing | asset | final
+  final: null,             // Final delivery's files (GET /hub/projects/:id/final), once read
+  finalRefused: null,      // why Final delivery isn't open: 'locked' | 'offline'
+  claiming: false,         // "I've paid" is on its way to the server
   activeAssetId: null,
   revisionOpen: false,
   revisionDraft: '',
@@ -800,6 +824,7 @@ async function route(){
 
   const project = await loadProject(r.projectId, ticket);
   if(!project || ticket !== routing) return;
+  if(r.name === 'final') return showFinal(project, ticket);
   if(r.name === 'project'){
     const fresh = state.phase !== 'project' || state.clientScreen !== 'landing' || state.project !== project;
     setState({ phase:'project', project, clientScreen:'landing', activeAssetId:null, lightboxIdx:null, ...REVIEW_RESET });
@@ -819,6 +844,24 @@ async function route(){
   }
   setState({ phase:'project', project, clientScreen:'asset', activeAssetId:a.id, lightboxIdx:idx, ...REVIEW_RESET });
   window.scrollTo(0, 0);
+}
+
+/* Final delivery (F5): the client's files, read fresh each time (the links are signed,
+   and the server decides whether they're theirs yet). Refused, it shows the locked
+   block with what the project waits for; offline, the offline words. */
+async function showFinal(project, ticket){
+  setState({ phase:'project', project, clientScreen:'final', final:null, finalRefused:null, activeAssetId:null, lightboxIdx:null, ...REVIEW_RESET });
+  window.scrollTo(0, 0);
+  try {
+    const { final } = await api('/hub/projects/' + encodeURIComponent(project.id) + '/final');
+    if(ticket !== routing) return;
+    setState({ final });
+  } catch(e){
+    if(ticket !== routing) return;
+    if(e.status === 403 || e.status === 410) return setState({ finalRefused: e.status === 410 ? 'offline' : 'locked' });
+    if(e.status === 404){ delete state.cache[project.id]; return setState({ phase:'notfound' }); }
+    failedRead(e);
+  }
 }
 
 async function showDashboard(ticket){
@@ -1237,7 +1280,7 @@ function activeAsset(){
 
 function renderClientChrome(inner){
   const p = getViewProject();
-  const onAsset = state.clientScreen === 'asset';
+  const onAsset = state.clientScreen === 'asset' || state.clientScreen === 'final';
   return `
   <div>
     <header class="topbar">
@@ -1317,7 +1360,14 @@ function renderClientLanding(){
           <span style="color:var(--color-text-tertiary);flex:0 0 auto">${icon('offline', 18)}</span>
           <span class="text-sm">${OFFLINE_WORDS}</span>
         </div>` : ''}
-      ${allApproved && !p.filesOffline ? `
+      ${p.payment ? renderPaymentBlock(p) : ''}
+      ${p.finalReady && !p.filesOffline ? `
+        <div class="card pad-sm spread mb-8" style="flex-wrap:wrap;gap:var(--space-5)" role="status">
+          <span class="notice"><span style="color:var(--color-status-success-text);flex:0 0 auto">${icon('check', 18)}</span>
+          <span class="text-sm">Your files are ready.</span></span>
+          <a href="${finalHash(p.id)}" class="btn btn-primary">Get your files</a>
+        </div>`
+        : allApproved && !p.filesOffline && !p.payment ? `
         <div class="card pad-sm notice mb-8" role="status">
           <span style="color:var(--color-status-success-text);flex:0 0 auto">${icon('check', 18)}</span>
           <span class="text-sm">You’ve approved everything here. The studio will be in touch about your files.</span>
@@ -1334,6 +1384,114 @@ function renderClientLanding(){
       ${agreement}
     </main>
   `);
+}
+
+/* The locked and waiting block (IA Component Reuse Map): one shape wherever something
+   waits, naming what it waits for and the client's next step. */
+function renderWaitingBlock(title, text, extra = ''){
+  return `
+    <section class="card pad locked-block mb-8" role="status">
+      <div class="notice">
+        <span style="color:var(--color-text-tertiary);flex:0 0 auto">${icon('clock', 20)}</span>
+        <div class="min-0">
+          <p class="locked-title">${escapeHtml(title)}</p>
+          <p class="text-sm muted" style="margin:0">${escapeHtml(text)}</p>
+          ${extra}
+        </div>
+      </div>
+    </section>`;
+}
+
+/* The payment block (F5; IA "Portal project" 2): first on the project page while the
+   job waits on money. Due: the invoice's number, amount and due date, how to pay
+   (from Hnry's email, or the invoice's page), and "I've paid", which tells the studio
+   and unlocks nothing. Pressed, it says so on every visit after. */
+function renderPaymentBlock(p){
+  const pay = p.payment;
+  if(pay.state === 'on_its_way'){
+    return renderWaitingBlock('Approved. Your invoice is on its way',
+      'We’ll email it to you. Your files are released once it’s paid.');
+  }
+  if(pay.state === 'paused'){
+    return renderWaitingBlock('Downloads are paused', 'Get in touch with the studio to carry on.');
+  }
+  if(pay.state === 'claimed'){
+    return renderWaitingBlock('Thanks, we’re confirming your payment',
+      'Your files are released once the studio sees it arrive. You don’t need to do anything else.');
+  }
+  const inv = pay.invoice || {};
+  const overdue = inv.state === 'overdue';
+  const how = pay.via === 'hnry'
+    ? `Pay from the email Hnry sent you${inv.number ? ` for invoice ${escapeHtml(inv.number)}` : ''}: it has the payment details.`
+    : 'The payment details are on the invoice.';
+  return `
+    <section class="card pad pay-block mb-8" aria-labelledby="h-pay">
+      <h2 id="h-pay" class="eyebrow">${overdue ? 'Payment overdue' : 'Payment due'}</h2>
+      <div class="pay-amount mono">${escapeHtml(fmtMoney(inv.amount))}</div>
+      <dl class="pay-facts">
+        ${inv.number ? `<div><dt>Invoice</dt><dd class="mono">${escapeHtml(inv.number)}</dd></div>` : ''}
+        ${inv.dueOn ? `<div><dt>${overdue ? 'Was due' : 'Due'}</dt><dd>${escapeHtml(fmtDate(inv.dueOn))}</dd></div>` : ''}
+      </dl>
+      <p class="text-sm" style="margin:0">${how}</p>
+      <p class="text-sm muted mt-3" style="margin-bottom:0">Your files are released once it’s paid.</p>
+      <div class="pay-actions">
+        ${pay.via !== 'hnry' && inv.url ? `<a href="${escapeAttr(inv.url)}" target="_blank" rel="noopener" class="btn btn-block">View the invoice<span class="visually-hidden"> (opens in a new tab)</span></a>` : ''}
+        <button id="paid-claim" class="btn btn-primary btn-block"${state.claiming ? ' disabled' : ''}>${state.claiming ? 'Telling the studio…' : 'I’ve paid'}</button>
+      </div>
+    </section>`;
+}
+
+/* Final delivery (F5): each approved Final's links, only once the files are the
+   client's. The email line is there only when the email really went (the server says). */
+function renderFinal(){
+  const p = getViewProject();
+  let body;
+  if(state.finalRefused === 'offline'){
+    body = renderWaitingBlock('These files are offline', OFFLINE_WORDS);
+  } else if(state.finalRefused === 'locked'){
+    body = renderWaitingBlock('Your files aren’t ready yet', 'They’re released once every item is approved and the invoice is paid. The project page shows what’s left.',
+      `<a href="${projectHash(p.id)}" class="btn mt-4">Back to the project</a>`);
+  } else if(!state.final){
+    body = `<div class="card pad"><p class="muted text-sm" style="margin:0">Getting your files…</p></div>`;
+  } else {
+    const f = state.final;
+    const rows = f.files.map(file => `
+      <div class="card pad-sm file-row">
+        <div class="text-sm">${escapeHtml(file.title || 'Deliverable')}${file.n ? ` <span class="meta">v${file.n}</span>` : ''}</div>
+        ${file.downloadUrl || file.driveLink ? `
+        <div class="file-actions">
+          ${file.downloadUrl ? `<a href="${escapeAttr(file.downloadUrl)}" class="btn btn-primary" rel="noopener">Download<span class="visually-hidden"> ${escapeHtml(file.title)}</span></a>` : ''}
+          ${file.driveLink ? `<a href="${escapeAttr(file.driveLink)}" target="_blank" rel="noopener" class="btn">Google Drive backup<span class="visually-hidden"> of ${escapeHtml(file.title)} (opens in a new tab)</span></a>` : ''}
+        </div>` : `<p class="text-sm muted mt-3" style="margin-bottom:0">This one comes separately: the studio will send it to you.</p>`}
+      </div>`).join('');
+    body = `
+      <p class="lead mb-8">${f.emailedOn ? `We also emailed you this list on ${escapeHtml(fmtDate(f.emailedOn))}.` : 'Your files are below.'}</p>
+      ${rows ? `<div class="file-list">${rows}</div>` : `<div class="card pad"><p class="muted text-sm" style="margin:0">There are no new files to send on this project.</p></div>`}`;
+  }
+  return renderClientChrome(`
+    <main class="wrap section">
+      <h1 class="display title-lg mb-6">Your files</h1>
+      ${body}
+    </main>`);
+}
+
+/* "I've paid": tells the studio, then reads the project again so the block says thanks. */
+async function claimPaid(){
+  const p = getViewProject();
+  if(state.claiming || !p) return;
+  setState({ claiming:true });
+  try {
+    await api('/hub/projects/' + encodeURIComponent(p.id) + '/paid', { method:'POST', body:{} });
+    delete state.cache[p.id];
+    state.claiming = false;
+    route();
+  } catch(e){
+    setState({ claiming:false });
+    if(e.status === 401) return failedRead(e);
+    toast(e.code === 'preview' ? PREVIEW_REFUSED : e.status === 0 ? 'That didn’t reach the studio: there’s no connection. Try again.'
+      : e.code === 'not_due' ? 'Nothing is due on this project right now.' : 'That didn’t reach the studio. Try again.');
+    if(e.code === 'not_due'){ delete state.cache[p.id]; route(); }
+  }
 }
 
 /* One sent invoice: what it is, what it asks for, where it stands, and its page when
@@ -1984,12 +2142,15 @@ function render(){
   if(state.phase === 'dashboard'){ root.innerHTML = renderDashboard(); bindDashboard(); return; }
   if(!state.project){ root.innerHTML = renderLoading(); return; }
   if(state.clientScreen === 'asset' && activeAsset()){ root.innerHTML = renderClientAsset(); bindClientAsset(); return; }
+  if(state.clientScreen === 'final'){ root.innerHTML = renderFinal(); bindClientChrome(); return; }
   root.innerHTML = renderClientLanding(); bindClientLanding();
 }
 
 /* ================= BINDINGS ================= */
 function bindClientLanding(){
   bindClientChrome();
+  const claim = document.getElementById('paid-claim');
+  if(claim) claim.onclick = claimPaid;
 }
 
 function bindClientAsset(){

@@ -112,16 +112,21 @@ function invoiceCard(inv) {
    `invoices` (C3): the ones actually sent, through invoiceCard. `agreement`: the
    signed quote's page and when it was signed, or null when it wasn't signed here.
    `hourlyRate` (C5): the rate as the signed agreement wrote it ("$63.00"), for the
-   rounds-used notice, or null when there's no signed agreement saying one. Each item
+   rounds-used notice, or null when there's no signed agreement saying one. `payment`
+   (F5) is paymentView's block or null; `finalReady` says Final delivery is open. Each item
    has its revision `rounds` (used counts Finals only), each version when it was
    approved (`approvedAt`, and `deemed` when the studio marked it after the contract's
    14 business days, C7). Who, the IP and the device stay with the studio. */
 function projectView(project, checklist, {
   reviewOf = () => null, invoices = [], agreement = null, clientId = null, hourlyRate = null, filesOffline = false,
+  payment = null, finalReady = false,
 } = {}) {
   return {
     ...projectCard(project),
     filesOffline: Boolean(filesOffline),
+    // F5: what's owed while the job waits on money (paymentView), and whether Final delivery opens.
+    payment,
+    finalReady: Boolean(finalReady),
     invoices: invoices.map(invoiceCard),
     agreement: agreement ? { url: agreement.url, signedOn: str(agreement.signedOn) } : null,
     hourlyRate: hourlyRate ? str(hourlyRate) : null,
@@ -149,4 +154,43 @@ function projectView(project, checklist, {
   };
 }
 
-module.exports = { clientView, projectCard, projectView, noteView, itemStatus };
+/* The payment block (F5; IA "Portal project" 2): while the job waits on money, what
+   the client is asked for, built from the state model's badge on a Payment required
+   project. `state`: on_its_way (approved, the invoice not sent to them yet), due,
+   claimed (they pressed "I've paid": thanks, it's being confirmed) or paused (Lock
+   downloads). `invoice` is one they were sent (invoiceCard), the one to pay; `via`
+   says how: 'hnry' (pay from Hnry's email; no page of ours, no bank details here) or
+   'app' (its page, `invoice.url`, says how). Null when nothing is owed. */
+const PAYMENT_STATES = { send_invoice: 'on_its_way', payment_due: 'due', payment_claimed: 'claimed', downloads_locked: 'paused' };
+function paymentView(badge, invoice) {
+  let state = PAYMENT_STATES[badge];
+  if (!state) return null;
+  // Scheduled reads as sent to the studio, but the client hasn't got it yet.
+  if ((state === 'due' || state === 'claimed') && !invoice) state = 'on_its_way';
+  const showInvoice = state === 'due' || state === 'claimed';
+  return {
+    state,
+    invoice: showInvoice ? invoiceCard(invoice) : null,
+    via: showInvoice ? (invoice.inHnry ? 'hnry' : 'app') : null,
+  };
+}
+
+/* Final delivery (F5; IA `#/p/<id>/final`), given only once the files are the
+   client's: each approved Final with the links the paid email carries (its Drive
+   backup, its master's download link, either may be missing), and the day they were
+   emailed, only when the email really went with this set (files_releases), so the
+   screen never says an email went that didn't. */
+function finalView(files, emailedOn) {
+  return {
+    files: files.map((f) => ({
+      itemId: f.itemId,
+      title: str(f.title),
+      n: Number(f.versionN) || null,
+      driveLink: /^https?:\/\//i.test(f.driveLink || '') ? str(f.driveLink) : null,
+      downloadUrl: f.masterLink ? str(f.masterLink) : null,
+    })),
+    emailedOn: emailedOn || null,
+  };
+}
+
+module.exports = { clientView, projectCard, projectView, noteView, itemStatus, paymentView, finalView };

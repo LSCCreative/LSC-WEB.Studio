@@ -536,6 +536,37 @@ function notesSubmittedEmail(v) {
   };
 }
 
+/**
+ * The studio's notice that a client pressed "I've paid" in the portal (merged-admin
+ * F5). Nothing has unlocked: it says so, and that Mark paid is what releases the files.
+ *
+ * @param {{business:object, appUrl:string, clientName:string, projectName?:string,
+ *          upid?:string, invoices:Array<{number:string, amount:string}>, link:string}} v
+ *          `invoices`: the unpaid ones the client was sent, amounts already formatted
+ */
+function paymentClaimedEmail(v) {
+  const named = (v.invoices || []).map((i) => [i.number, i.amount].filter(Boolean).join(', ')).filter(Boolean);
+  const lines = [
+    `${v.clientName || 'The client'} says they’ve paid${v.projectName ? ` for ${v.projectName}` : ''}.`,
+    named.length ? `Unpaid: ${named.join('; ')}.` : '',
+    'Nothing has been released. Check the money has arrived, then Mark paid on the project’s Payments tab: that releases their files.',
+  ].filter(Boolean);
+  const button = 'Open Payments';
+  return {
+    subject: `${v.clientName || 'Client'} says they’ve paid${v.upid ? ` (${v.upid})` : ''}`,
+    text: `${lines.join('\n\n')}${v.link ? `\n\n${button}: ${v.link}` : ''}`,
+    html: shell({
+      heading: `${v.clientName || 'The client'} says they’ve paid`,
+      sub: line(v.projectName, v.upid),
+      bodyHtml: lines.map((l) => `<p style="margin:0 0 14px">${esc(l)}</p>`).join(''),
+      button: v.link ? { label: button, url: v.link } : null,
+      business: businessOf(v),
+      appUrl: v.appUrl,
+      owner: true,
+    }),
+  };
+}
+
 /* 'YYYY-MM-DD' as "Monday 21 December", read in UTC so no timezone moves the day. */
 const longDay = (ymd) => {
   const d = new Date(String(ymd || '') + 'T00:00:00Z');
@@ -771,6 +802,6 @@ function passwordResetEmail(v) {
 module.exports = {
   createMailer, isEmail, NOT_CONFIGURED, logoUrlOf,
   documentEmail, ownerSignedEmail, signedCopyEmail, testEmail, passwordResetEmail, callSheetEmail,
-  portalInviteEmail, notesSubmittedEmail, deemedReminderEmail,
+  portalInviteEmail, notesSubmittedEmail, paymentClaimedEmail, deemedReminderEmail,
   filesReadyEmail, filesSentOwnerEmail, filesNotSentOwnerEmail,
 };

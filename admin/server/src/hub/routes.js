@@ -18,7 +18,7 @@ const { sha256Hex } = require('./tokens');
 const { createHubCors } = require('./cors');
 const { createPortalAccess, CODE_FORMAT, SESSION_DAYS } = require('../portal-access');
 const { normEmail } = require('../clients');
-const { clientView, projectCard, projectView, noteView, itemStatus } = require('./views');
+const { clientView, projectCard, projectView, paymentView, finalView, noteView, itemStatus } = require('./views');
 const { newId, nowIso } = require('../db');
 const { createDeliverables, streamFile } = require('./deliverables');
 const { createAttemptThrottle } = require('./throttle');
@@ -467,8 +467,13 @@ function createHubRouter(db, opts = {}) {
         paidOn: view.paidOn,
         amount: view.totals.due.total,
         url: !inHnry && row.public_token && appUrl ? `${appUrl}c/#i/${row.public_token}` : null,
+        // Kept back by invoiceCard, read by paymentView: how this one is paid.
+        inHnry,
       };
     }).filter(Boolean);
+    // The one to pay (F5): the job's closing invoice if it's unpaid, else any unpaid one.
+    const unpaid = invoices.filter((i) => i.state !== 'paid');
+    const payable = unpaid.find((i) => i.kind === 'final' || i.kind === 'single') || unpaid[0] || null;
     const signed = appUrl ? signedQuote.get(project.id) : null;
     // Offline, no version carries a link of any kind: the page says the files are offline.
     const offline = Boolean(filesOffline.get(project.id));
@@ -479,6 +484,8 @@ function createHubRouter(db, opts = {}) {
         reviewOf: (v) => (offline ? { type: 'offline' } : reviewOf(project.id, v, Boolean(req.portal.preview))),
         clientId: req.portal.client.id,
         invoices,
+        payment: paymentView(project.delivery.badge, payable),
+        finalReady: !offline && Boolean(finalOpen(project.id)),
         agreement: signed ? { url: `${appUrl}c/#e/${signed.public_token}`, signedOn: sydneyDay(signed.signed_at) } : null,
         hourlyRate: rateIn((signedAgreement.get(project.id) || {}).agreement_text),
       }),
@@ -687,6 +694,58 @@ function createHubRouter(db, opts = {}) {
       Promise.resolve().then(() => opts.onApproved({ projectId: at.p.id })).catch(() => {});
     }
     return res.status(201).json(approvalReply(row));
+  });
+
+  /* ── Final delivery and "I've paid" (F5) ────────────────────────────────── */
+
+  /* The files are the client's when the paid email's own rule holds (files-release.js
+     releasePlan: the job paid, or released by the studio, and every needed item
+     approved) and the download gate is open. Then the plan, else null. Offline is
+     the caller's to say apart: those files aren't there to give. */
+  const releasePlanOf = (projectId) => require('../files-release').releasePlan(db, projectId, {
+    master: bunnyPublisher && bunnyPublisher.masterForEmail ? bunnyPublisher.masterForEmail : () => null,
+  });
+  function finalOpen(projectId) {
+    const plan = releasePlanOf(projectId);
+    return plan && plan.paid && plan.approved && plan.gate.open ? plan : null;
+  }
+
+  // ── GET /hub/projects/:id/final: the client's files, once they're theirs. Refused
+  // (403 `locked`) until then, with the reason in the client's words; 410 while the
+  // studio has the files offline. The links are the paid email's: the Drive backup and
+  // the master's download link, which the download route checks again on every click.
+  router.get('/hub/projects/:id/final', readLimit, signedIn, (req, res) => {
+    if (!ownsProject(req.portal.client.id, req.params.id)) return res.status(404).json({ error: 'not_found' });
+    if (filesOffline.get(req.params.id)) return res.status(410).json({ error: 'files_offline' });
+    const plan = finalOpen(req.params.id);
+    if (!plan) return res.status(403).json({ error: 'locked' });
+    const r = plan.record;
+    // Only an email that really went with this very set: a baseline (the job was done
+    // before the email existed) or a failed or older set says nothing.
+    const emailedOn = r && r.set_key === plan.setKey && r.status === 'sent' && r.sent_at ? sydneyDay(r.sent_at) : null;
+    return res.json({ ok: true, final: finalView(plan.files, emailedOn) });
+  });
+
+  // ── POST /hub/projects/:id/paid: "I've paid" (brief, Payment). It records when, tells
+  // the studio (Needs you, and an email), and unlocks nothing: Mark paid does that.
+  // Only while the payment is due; pressed again, it answers the first press.
+  const claimedAt = db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck();
+  router.post('/hub/projects/:id/paid', noteLimit, fromThePortal, signedIn, (req, res) => {
+    const project = projectsOf(req.portal.client.id).find((p) => p.id === req.params.id);
+    if (!project) return res.status(404).json({ error: 'not_found' });
+    const before = claimedAt.get(project.id);
+    if (before && project.delivery.badge === 'payment_claimed') return res.json({ ok: true, claimedAt: before });
+    if (project.delivery.badge !== 'payment_due') return res.status(409).json({ error: 'not_due' });
+    const at = nowIso();
+    db.transaction(() => {
+      db.prepare('UPDATE projects SET payment_claimed_at = ?, updated_at = ? WHERE id = ?').run(at, at, project.id);
+      logActivity(db, project.id, 'payment_claimed', {}, at);
+    })();
+    ownedMemory.delete(req.portal.client.id);
+    if (typeof opts.onPaymentClaimed === 'function') {
+      Promise.resolve().then(() => opts.onPaymentClaimed({ projectId: project.id })).catch(() => {});
+    }
+    return res.status(201).json({ ok: true, claimedAt: at });
   });
 
   /* ── GET /hub/projects/:id/versions/:versionId/review[?photo=<key>]: the review

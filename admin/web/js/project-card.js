@@ -267,6 +267,7 @@ const ProjectCard = (() => {
       case 'payment_required_off': return 'Payment required turned off' + (d.releaseWithdrawn ? ', and the release without payment withdrawn' : '');
       case 'downloads_released': return 'Files released without a paid invoice';
       case 'downloads_release_withdrawn': return 'Release without payment withdrawn';
+      case 'payment_claimed': return 'The client pressed “I’ve paid” in the portal';
       case 'downloads_locked': return 'Downloads locked';
       case 'downloads_unlocked': return 'Downloads unlocked';
       case 'files_offline': return 'Client’s files taken offline' + (d.versions ? ' (' + d.versions + (d.versions === 1 ? ' version' : ' versions') + ' off Bunny)' : '');

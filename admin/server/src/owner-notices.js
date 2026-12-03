@@ -10,7 +10,7 @@
  */
 
 const { readSettings } = require('./ratecard');
-const { notesSubmittedEmail } = require('./mail');
+const { notesSubmittedEmail, paymentClaimedEmail } = require('./mail');
 const { projectNameOf } = require('./portal-invite');
 const { ROUNDS_INCLUDED } = require('./delivery');
 
@@ -70,4 +70,42 @@ async function notesSubmitted(db, env, ev) {
   }
 }
 
-module.exports = { notesSubmitted };
+/**
+ * The client pressed "I've paid" (F5, hub paid route). Never rejects.
+ *
+ * @param {{ mailer:object, appUrl:string }} env
+ * @param {{ projectId:string }} ev
+ * @returns {Promise<boolean>} whether an email went
+ */
+async function paymentClaimed(db, env, ev) {
+  try {
+    const owner = env.mailer && env.mailer.configured ? env.mailer.replyTo : '';
+    if (!owner) return false;
+    const p = db.prepare(`
+      SELECT p.id, p.upid, c.business_name, c.contact_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?
+    `).get(ev.projectId);
+    if (!p) return false;
+    const { amountDue, parseJson } = require('./invoices');
+    const money = (n) => Number(n || 0).toLocaleString('en-AU', { style: 'currency', currency: 'AUD' });
+    const invoices = db.prepare(`
+      SELECT number, hnry_number, kind, totals_json FROM invoices
+       WHERE project_id = ? AND status = 'sent' ORDER BY COALESCE(issued_at, created_at), id
+    `).all(p.id).map((i) => ({ number: i.hnry_number || i.number || '', amount: money(amountDue(i.kind, parseJson(i.totals_json, {}))) }));
+    const mail = paymentClaimedEmail({
+      business: readSettings(db).business || {},
+      appUrl: env.appUrl,
+      clientName: p.business_name || p.contact_name || '',
+      projectName: projectNameOf(db, p.id),
+      upid: p.upid || '',
+      invoices,
+      link: env.appUrl ? `${env.appUrl}#/projects/${p.id}/payments` : '',
+    });
+    await env.mailer.send({ to: owner, ...mail });
+    return true;
+  } catch (err) {
+    console.error(`[mail] payment-claimed notice failed: ${err && err.code ? err.code : (err && err.message) || 'error'}`);
+    return false;
+  }
+}
+
+module.exports = { notesSubmitted, paymentClaimed };
