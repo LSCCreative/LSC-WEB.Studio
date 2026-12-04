@@ -187,10 +187,15 @@ function readNeeds(db, { today, briefs, rows }) {
      WHERE d.not_needed_at IS NULL
      GROUP BY d.project_id
   `).all().map((r) => [r.project_id, r.at]));
+  // A Payment required project the studio released without payment (F4) was paid some
+  // other way: nothing to prompt for.
+  const released = new Set(db.prepare(`
+    SELECT id FROM projects WHERE payment_required = 1 AND downloads_released_at IS NOT NULL
+  `).pluck().all());
   rows.map((r) => r.project).forEach((p) => {
     const { checklist, badge, group } = p.delivery;
     if (group === 'pipeline' || badge === 'archived' || p.stage === 'declined' || p.stage === 'paid') return;
-    if (checklist.open > 0 || checklist.approved === 0 || billed.has(p.id)) return;
+    if (checklist.open > 0 || checklist.approved === 0 || billed.has(p.id) || released.has(p.id)) return;
     const since = sydneyDay(lastSignOff.get(p.id)) || null;
     const invoiceId = draftFinal.get(p.id);
     items.push({ id: 'final_invoice:' + p.id, kind: 'final_invoice', projectId: p.id, name: p.name,

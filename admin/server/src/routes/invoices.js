@@ -481,6 +481,9 @@ function registerInvoiceRoutes(app, db, opts = {}) {
       `).run(paidAt, via, now, unsent ? 1 : 0, paidAt, paidAt, unsent ? 1 : 0, paidAt, row.id);
       // Paid before its scheduled email went: the email would ask for money already in.
       cancelPending(db, 'invoice', [row.id], now);
+      // The client's "I've paid" (F5) is answered: the studio has acted on the money.
+      // A claim kept would make the next invoice read as claimed before they pay it.
+      db.prepare('UPDATE projects SET payment_claimed_at = NULL WHERE id = ?').run(row.project_id);
       touch(row, now);
       logActivity(db, row.project_id, 'invoice_paid', {
         invoiceId: row.id, number: row.number, paidAt, via, amount: invoiceJson(db, row).amountDue,

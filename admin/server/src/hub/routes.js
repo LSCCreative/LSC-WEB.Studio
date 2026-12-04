@@ -484,7 +484,7 @@ function createHubRouter(db, opts = {}) {
         reviewOf: (v) => (offline ? { type: 'offline' } : reviewOf(project.id, v, Boolean(req.portal.preview))),
         clientId: req.portal.client.id,
         invoices,
-        payment: paymentView(project.delivery.badge, payable),
+        payment: paymentView(project.delivery.badge, payable, { elsewhere: Boolean(legacyOwed.get(project.id)) }),
         finalReady: !offline && Boolean(finalOpen(project.id)),
         agreement: signed ? { url: `${appUrl}c/#e/${signed.public_token}`, signedOn: sydneyDay(signed.signed_at) } : null,
         hourlyRate: rateIn((signedAgreement.get(project.id) || {}).agreement_text),
@@ -730,6 +730,9 @@ function createHubRouter(db, opts = {}) {
   // the studio (Needs you, and an email), and unlocks nothing: Mark paid does that.
   // Only while the payment is due; pressed again, it answers the first press.
   const claimedAt = db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck();
+  /* An unpaid invoice of an old job, made outside the app: the portal shows none of
+     these (sentInvoices), but one can still be what's owed (F5, paymentView). */
+  const legacyOwed = db.prepare("SELECT 1 FROM invoices WHERE project_id = ? AND kind = 'legacy' AND status NOT IN ('paid', 'void') LIMIT 1").pluck();
   router.post('/hub/projects/:id/paid', noteLimit, fromThePortal, signedIn, (req, res) => {
     const project = projectsOf(req.portal.client.id).find((p) => p.id === req.params.id);
     if (!project) return res.status(404).json({ error: 'not_found' });

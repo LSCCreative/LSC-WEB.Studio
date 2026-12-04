@@ -363,4 +363,7 @@ test('Needs you: "I’ve paid" shows until the money is settled and opens Paymen
   assert.ok(row);
   assert.equal(row.tab, 'payments');
   assert.equal(row.invoiceId, undefined);
+  // Released without payment: paid some other way, so nothing to send.
+  await unbilled.act('downloads-release', { released: true });
+  assert.equal((await needs()).find((i) => i.kind === 'final_invoice' && i.projectId === unbilled.projectId), undefined);
 });

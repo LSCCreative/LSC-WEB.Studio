@@ -130,7 +130,7 @@ async function job({ paymentRequired = true, invoices = [['final', 'sent']], app
   const issued = await call(`/api/clients/${clientId}/portal`, { method: 'POST', body: {}, cookie: admin });
   const session = (await call('/hub/auth', { method: 'POST', body: { email, code: issued.body.code } })).session;
   return {
-    projectId, itemId, versionId, ids, email,
+    projectId, itemId, versionId, ids, email, session,
     view: async () => (await call(`/hub/projects/${projectId}`, { cookie: session })).body.project,
     claim: () => call(`/hub/projects/${projectId}/paid`, { method: 'POST', body: {}, cookie: session, origin: PORTAL }),
     final: () => call(`/hub/projects/${projectId}/final`, { cookie: session }),
@@ -208,10 +208,42 @@ test('"I’ve paid" is refused when nothing is due, and from another client', as
   const r = await draft.claim();
   assert.equal(r.status, 409);
   assert.equal(r.body.error, 'not_due');
+  // Another client, signed in as themselves, pressing it on this project: not theirs.
+  const due = await job();
   const other = await job();
-  const theirs = await call(`/hub/projects/${draft.projectId}/paid`, { method: 'POST', body: {}, origin: PORTAL,
-    cookie: (await call('/hub/auth', { method: 'POST', body: { email: other.email, code: 'x' } })).session || '' });
-  assert.ok(theirs.status === 401 || theirs.status === 404);
+  assert.ok(other.session, 'the other client is signed in');
+  const theirs = await call(`/hub/projects/${due.projectId}/paid`, { method: 'POST', body: {}, origin: PORTAL, cookie: other.session });
+  assert.equal(theirs.status, 404);
+  assert.equal(db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck().get(due.projectId), null);
+});
+
+test('a claim is answered by Mark paid: the next invoice is due again, not already claimed', async () => {
+  const j = await job({ invoices: [['deposit', 'sent'], ['final', 'sent']] });
+  assert.equal((await j.claim()).status, 201);
+  await j.pay(j.ids.deposit);
+  assert.equal(db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck().get(j.projectId), null);
+  const v = await j.view();
+  assert.equal(v.payment.state, 'due', 'the final is still owed, and they can say they’ve paid it');
+  assert.equal(v.payment.invoice.number, `INV-ST${serial}-final`);
+  assert.equal((await j.claim()).status, 201);
+});
+
+test('a claim is answered by a release too', async () => {
+  const j = await job();
+  await j.claim();
+  await j.act('downloads-release', { released: true });
+  assert.equal(db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck().get(j.projectId), null);
+});
+
+test('the payment block: an invoice with no page of ours, and an old job’s invoice the portal can’t show', async () => {
+  const unlinked = await job();
+  db.prepare('UPDATE invoices SET public_token = NULL WHERE id = ?').run(unlinked.ids.final);
+  const a = (await unlinked.view()).payment;
+  assert.deepEqual([a.state, a.via, a.invoice.url], ['due', 'app', null], 'due, with no link: the page says to use the emailed copy');
+  const legacy = await job({ invoices: [['legacy', 'sent']] });
+  const b = (await legacy.view()).payment;
+  assert.deepEqual(b, { state: 'due', invoice: null, via: 'elsewhere' }, 'owed, though the portal can’t show it');
+  assert.equal((await legacy.claim()).status, 201, 'they can still say they’ve paid');
 });
 
 test('Final delivery: refused until paid, then each approved Final’s links and the day the email really went', async () => {

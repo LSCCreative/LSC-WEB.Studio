@@ -1421,17 +1421,22 @@ function renderPaymentBlock(p){
   }
   const inv = pay.invoice || {};
   const overdue = inv.state === 'overdue';
+  const named = inv.number ? ` for invoice ${escapeHtml(inv.number)}` : '';
+  // Hnry's email; the invoice's page when it has one; otherwise the copy they were sent.
   const how = pay.via === 'hnry'
-    ? `Pay from the email Hnry sent you${inv.number ? ` for invoice ${escapeHtml(inv.number)}` : ''}: it has the payment details.`
-    : 'The payment details are on the invoice.';
+    ? `Pay from the email Hnry sent you${named}: it has the payment details.`
+    : pay.via === 'app' && inv.url ? 'The payment details are on the invoice.'
+    : inv.number ? `Use the copy of invoice ${escapeHtml(inv.number)} we emailed you: it has the payment details.`
+    : 'Use the invoice we sent you: it has the payment details.';
   return `
     <section class="card pad pay-block mb-8" aria-labelledby="h-pay">
       <h2 id="h-pay" class="eyebrow">${overdue ? 'Payment overdue' : 'Payment due'}</h2>
+      ${pay.invoice ? `
       <div class="pay-amount mono">${escapeHtml(fmtMoney(inv.amount))}</div>
       <dl class="pay-facts">
         ${inv.number ? `<div><dt>Invoice</dt><dd class="mono">${escapeHtml(inv.number)}</dd></div>` : ''}
         ${inv.dueOn ? `<div><dt>${overdue ? 'Was due' : 'Due'}</dt><dd>${escapeHtml(fmtDate(inv.dueOn))}</dd></div>` : ''}
-      </dl>
+      </dl>` : '<div class="mt-4"></div>'}
       <p class="text-sm" style="margin:0">${how}</p>
       <p class="text-sm muted mt-3" style="margin-bottom:0">Your files are released once it’s paid.</p>
       <div class="pay-actions">
@@ -1460,7 +1465,7 @@ function renderFinal(){
         <div class="text-sm">${escapeHtml(file.title || 'Deliverable')}${file.n ? ` <span class="meta">v${file.n}</span>` : ''}</div>
         ${file.downloadUrl || file.driveLink ? `
         <div class="file-actions">
-          ${file.downloadUrl ? `<a href="${escapeAttr(file.downloadUrl)}" class="btn btn-primary" rel="noopener">Download<span class="visually-hidden"> ${escapeHtml(file.title)}</span></a>` : ''}
+          ${file.downloadUrl ? `<a href="${escapeAttr(file.downloadUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Download<span class="visually-hidden"> ${escapeHtml(file.title)} (opens in a new tab)</span></a>` : ''}
           ${file.driveLink ? `<a href="${escapeAttr(file.driveLink)}" target="_blank" rel="noopener" class="btn">Google Drive backup<span class="visually-hidden"> of ${escapeHtml(file.title)} (opens in a new tab)</span></a>` : ''}
         </div>` : `<p class="text-sm muted mt-3" style="margin-bottom:0">This one comes separately: the studio will send it to you.</p>`}
       </div>`).join('');

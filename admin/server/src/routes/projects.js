@@ -1209,7 +1209,9 @@ function registerProjectRoutes(app, db, opts = {}) {
     if (Boolean(p.downloads_released_at) === released) return folderReply(req, res);
     const now = nowIso();
     db.transaction(() => {
-      db.prepare('UPDATE projects SET downloads_released_at = ?, updated_at = ? WHERE id = ?').run(released ? now : null, now, p.id);
+      // A release answers the client's "I've paid" (F5), as Mark paid does.
+      db.prepare(`UPDATE projects SET downloads_released_at = ?, payment_claimed_at = CASE WHEN ? THEN NULL ELSE payment_claimed_at END,
+                    updated_at = ? WHERE id = ?`).run(released ? now : null, released ? 1 : 0, now, p.id);
       logActivity(db, p.id, released ? 'downloads_released' : 'downloads_release_withdrawn', {}, now);
     })();
     if (released) filesCheck(req, p.id);
