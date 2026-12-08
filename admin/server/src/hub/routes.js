@@ -18,7 +18,7 @@ const { sha256Hex } = require('./tokens');
 const { createHubCors } = require('./cors');
 const { createPortalAccess, CODE_FORMAT, SESSION_DAYS } = require('../portal-access');
 const { normEmail } = require('../clients');
-const { clientView, projectCard, projectView, noteView, itemStatus } = require('./views');
+const { clientView, projectCard, projectView, paymentView, finalView, noteView, itemStatus } = require('./views');
 const { newId, nowIso } = require('../db');
 const { createDeliverables, streamFile } = require('./deliverables');
 const { createAttemptThrottle } = require('./throttle');
@@ -29,11 +29,14 @@ const { invoiceView, sydneyDay } = require('../public');
    so a spread-out guess at one client's code stops after a few wrong ones.
    Invites count with sign-ins; a signed-in client's reads have their own count,
    and so does their media: a video asks again for each seek, and a photo library
-   for each image, so it has room the reads don't need. */
+   for each image, so it has room the reads don't need. The old hub's /hub/files
+   links have a count of their own (`files`, as roomy as media): they had none before
+   the download gate (F3), so a long old video never eats into the portal's review. */
 const LIMITS = {
   auth: { max: 20, windowMs: 10 * 60 * 1000 },
   read: { max: 300, windowMs: 10 * 60 * 1000 },
   media: { max: 3000, windowMs: 10 * 60 * 1000 },
+  files: { max: 3000, windowMs: 10 * 60 * 1000 },
   note: { max: 300, windowMs: 10 * 60 * 1000 },
   pin: { max: 20, windowMs: 10 * 60 * 1000 },
 };
@@ -118,6 +121,7 @@ function createHubRouter(db, opts = {}) {
   // Loaded here, not with the module: billing's project code reads its settings as it loads.
   const { readProjectRows, localToday } = require('../routes/projects');
   const { readChecklist, ROUNDS_INCLUDED } = require('../delivery');
+  const { gateOf, clientSentence } = require('../download-gate');
   const { logActivity } = require('../routes/projects');
 
   const getClient = db.prepare('SELECT * FROM clients WHERE id = ?');
@@ -157,6 +161,9 @@ function createHubRouter(db, opts = {}) {
 
   /* Taken offline (Bunny Slice 11): the client is shown no file of it, Bunny's or the NAS's. */
   const filesOffline = db.prepare('SELECT files_offline_at FROM projects WHERE id = ?').pluck();
+  /* A project whose files wait for payment (F4): it reviews from Bunny only. */
+  const paymentRequiredOf = db.prepare('SELECT payment_required FROM projects WHERE id = ?').pluck();
+  const paymentProject = (projectId) => paymentRequiredOf.get(projectId) === 1;
 
   const getVersionSource = db.prepare('SELECT id, source_path FROM deliverable_versions WHERE id = ?');
   const findDeliverablePathByToken = db.prepare('SELECT relative_path, downloadable FROM deliverable_tokens WHERE token = ?');
@@ -245,6 +252,7 @@ function createHubRouter(db, opts = {}) {
   const authLimit = limit('auth');
   const readLimit = limit('read');
   const mediaLimit = limit('media');
+  const filesLimit = limit('files');
   const noteLimit = limit('note');
   const pinLimit = limit('pin');
 
@@ -318,6 +326,13 @@ function createHubRouter(db, opts = {}) {
     const stream = bunnyReady && bunnyPublisher ? bunnyPublisher.playback(v.bunny.videoId) : null;
     if (stream) return { type: 'hls', url: stream.url, poster: stream.poster };
     if (!v.sourcePath) return null;
+    // A Payment required project reviews from Bunny only (brief, Payment "Review copy";
+    // F4): the NAS copy is the file itself, so it would be a download before payment.
+    // Its publish waits for Bunny; one published before Payment required was turned on
+    // shows nothing until it's on Bunny (the Payments panel names it), and its photo
+    // links stay only as keys, since the NAS route refuses them.
+    const bunnyOnly = paymentProject(projectId);
+    if (bunnyOnly && v.kind !== 'photos') return null;
     const url = `${publicBaseUrl}/hub/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(v.id)}/review`;
     // A preview's <video> and <img> can't add the marker themselves, so their links carry it (photo= stays last).
     const mark = preview ? 'preview=1' : '';
@@ -330,7 +345,7 @@ function createHubRouter(db, opts = {}) {
     // never the file's name as data, and never the original, since nothing here is a
     // download (C2) until a gate gives one (F3/F5; a Final's master goes only in the paid email, Slice 8).
     const onBunny = bunnyPublisher ? bunnyPublisher.photosOf(v.id) : null;
-    if (!onBunny) return { type: 'photos', urls };
+    if (!onBunny) return bunnyOnly ? null : { type: 'photos', urls };
     return { type: 'photos', urls, photos: onBunny.map((ph) => ({ key: photoKey(ph.name), grid: ph.grid, review: ph.review })) };
   }
 
@@ -452,8 +467,13 @@ function createHubRouter(db, opts = {}) {
         paidOn: view.paidOn,
         amount: view.totals.due.total,
         url: !inHnry && row.public_token && appUrl ? `${appUrl}c/#i/${row.public_token}` : null,
+        // Kept back by invoiceCard, read by paymentView: how this one is paid.
+        inHnry,
       };
     }).filter(Boolean);
+    // The one to pay (F5): the job's closing invoice if it's unpaid, else any unpaid one.
+    const unpaid = invoices.filter((i) => i.state !== 'paid');
+    const payable = unpaid.find((i) => i.kind === 'final' || i.kind === 'single') || unpaid[0] || null;
     const signed = appUrl ? signedQuote.get(project.id) : null;
     // Offline, no version carries a link of any kind: the page says the files are offline.
     const offline = Boolean(filesOffline.get(project.id));
@@ -464,6 +484,8 @@ function createHubRouter(db, opts = {}) {
         reviewOf: (v) => (offline ? { type: 'offline' } : reviewOf(project.id, v, Boolean(req.portal.preview))),
         clientId: req.portal.client.id,
         invoices,
+        payment: paymentView(project.delivery.badge, payable, { elsewhere: Boolean(legacyOwed.get(project.id)) }),
+        finalReady: !offline && Boolean(finalOpen(project.id)),
         agreement: signed ? { url: `${appUrl}c/#e/${signed.public_token}`, signedOn: sydneyDay(signed.signed_at) } : null,
         hourlyRate: rateIn((signedAgreement.get(project.id) || {}).agreement_text),
       }),
@@ -674,6 +696,61 @@ function createHubRouter(db, opts = {}) {
     return res.status(201).json(approvalReply(row));
   });
 
+  /* ── Final delivery and "I've paid" (F5) ────────────────────────────────── */
+
+  /* The files are the client's when the paid email's own rule holds (files-release.js
+     releasePlan: the job paid, or released by the studio, and every needed item
+     approved) and the download gate is open. Then the plan, else null. Offline is
+     the caller's to say apart: those files aren't there to give. */
+  const releasePlanOf = (projectId) => require('../files-release').releasePlan(db, projectId, {
+    master: bunnyPublisher && bunnyPublisher.masterForEmail ? bunnyPublisher.masterForEmail : () => null,
+  });
+  function finalOpen(projectId) {
+    const plan = releasePlanOf(projectId);
+    return plan && plan.paid && plan.approved && plan.gate.open ? plan : null;
+  }
+
+  // ── GET /hub/projects/:id/final: the client's files, once they're theirs. Refused
+  // (403 `locked`) until then, with the reason in the client's words; 410 while the
+  // studio has the files offline. The links are the paid email's: the Drive backup and
+  // the master's download link, which the download route checks again on every click.
+  router.get('/hub/projects/:id/final', readLimit, signedIn, (req, res) => {
+    if (!ownsProject(req.portal.client.id, req.params.id)) return res.status(404).json({ error: 'not_found' });
+    if (filesOffline.get(req.params.id)) return res.status(410).json({ error: 'files_offline' });
+    const plan = finalOpen(req.params.id);
+    if (!plan) return res.status(403).json({ error: 'locked' });
+    const r = plan.record;
+    // Only an email that really went with this very set: a baseline (the job was done
+    // before the email existed) or a failed or older set says nothing.
+    const emailedOn = r && r.set_key === plan.setKey && r.status === 'sent' && r.sent_at ? sydneyDay(r.sent_at) : null;
+    return res.json({ ok: true, final: finalView(plan.files, emailedOn) });
+  });
+
+  // ── POST /hub/projects/:id/paid: "I've paid" (brief, Payment). It records when, tells
+  // the studio (Needs you, and an email), and unlocks nothing: Mark paid does that.
+  // Only while the payment is due; pressed again, it answers the first press.
+  const claimedAt = db.prepare('SELECT payment_claimed_at FROM projects WHERE id = ?').pluck();
+  /* An unpaid invoice of an old job, made outside the app: the portal shows none of
+     these (sentInvoices), but one can still be what's owed (F5, paymentView). */
+  const legacyOwed = db.prepare("SELECT 1 FROM invoices WHERE project_id = ? AND kind = 'legacy' AND status NOT IN ('paid', 'void') LIMIT 1").pluck();
+  router.post('/hub/projects/:id/paid', noteLimit, fromThePortal, signedIn, (req, res) => {
+    const project = projectsOf(req.portal.client.id).find((p) => p.id === req.params.id);
+    if (!project) return res.status(404).json({ error: 'not_found' });
+    const before = claimedAt.get(project.id);
+    if (before && project.delivery.badge === 'payment_claimed') return res.json({ ok: true, claimedAt: before });
+    if (project.delivery.badge !== 'payment_due') return res.status(409).json({ error: 'not_due' });
+    const at = nowIso();
+    db.transaction(() => {
+      db.prepare('UPDATE projects SET payment_claimed_at = ?, updated_at = ? WHERE id = ?').run(at, at, project.id);
+      logActivity(db, project.id, 'payment_claimed', {}, at);
+    })();
+    ownedMemory.delete(req.portal.client.id);
+    if (typeof opts.onPaymentClaimed === 'function') {
+      Promise.resolve().then(() => opts.onPaymentClaimed({ projectId: project.id })).catch(() => {});
+    }
+    return res.status(201).json({ ok: true, claimedAt: at });
+  });
+
   /* ── GET /hub/projects/:id/versions/:versionId/review[?photo=<key>]: the review
      copy itself, from the NAS, with Range so a video seeks. Only a version the
      signed-in client has been given; anything else, theirs or not, is the same not
@@ -685,6 +762,8 @@ function createHubRouter(db, opts = {}) {
     const owned = ownsProject(req.portal.client.id, req.params.id);
     const v = owned && getPublishedVersion.get(req.params.versionId, req.params.id);
     if (!v || !v.source_path || filesOffline.get(req.params.id)) return notFound();
+    // Never from the NAS on a Payment required project (F4; reviewOf above).
+    if (paymentProject(req.params.id)) return notFound();
     let relative = v.source_path;
     if (v.kind === 'photos') {
       const key = String(req.query.photo || '');
@@ -699,12 +778,70 @@ function createHubRouter(db, opts = {}) {
     return streamFile(req, res, file.absolute, file.stat, false, { cacheControl: 'no-store' });
   });
 
+  /* A file link opened in a browser (an email, a bookmark) is answered in a sentence. */
+  const sayDownload = (res, status, text) => {
+    res.status(status).set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).send(text);
+  };
+
   // ── GET /hub/files/:token: the stable link itself. Public by design: the
-  // token is the access control, like a pasted Bunny Stream link.
+  // token is the access control, like a pasted Bunny Stream link. Publishing mints
+  // none (C2), so these are the old hub's; but a token is permanent, so a file in a
+  // project's delivery folder is given only while that project's download gate
+  // (download-gate.js, F3) is open, inline or not: an inline file is the file.
+  //
+  // Whose file is it? The project whose version is closest to it (both paths in one
+  // spelling): the version's own file, then a photo in its library, then a file in
+  // the version's folder (a master beside its review copy), then one further down
+  // that folder. Only the closest count, so an old job's adopted file in a folder
+  // under a new job's is the old job's alone. A version whose folder is at the top of
+  // the share (a client's folder, perhaps, holding other jobs) claims only the files
+  // directly in it, never its subfolders. A file in no project's folder is no
+  // project's to lock, and serves as before.
+  const getProjectRow = db.prepare('SELECT * FROM projects WHERE id = ?');
+  const versionPaths = db.prepare("SELECT DISTINCT project_id, source_path FROM deliverable_versions WHERE source_path <> ''");
+  // Versions are added, never re-pointed, so the newest rowid says when to look again;
+  // a deleted one only lifts a lock, so a remembered answer errs towards locked.
+  const versionsMark = db.prepare('SELECT MAX(rowid) FROM deliverable_versions').pluck();
+  const oneSpelling = (p) => normalizeDeliverablePath(p).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
+  let projectsOfFile = { mark: null, byFile: new Map() }; // file path → Set of project ids
+  function closenessTo(file, source) {
+    if (file === source) return Infinity;
+    if (file.startsWith(`${source}/`)) return source.length + 0.5; // a photo in its library
+    const folder = source.includes('/') ? posix.dirname(source) : null;
+    if (!folder || !file.startsWith(`${folder}/`)) return 0;
+    const below = file.slice(folder.length + 1);
+    if (!below.includes('/')) return folder.length + 0.25; // beside it
+    return folder.includes('/') ? folder.length : 0; // further down, unless the folder is a top one
+  }
+  function projectIdsOfFile(relative) {
+    const file = oneSpelling(relative);
+    const mark = versionsMark.get();
+    if (projectsOfFile.mark !== mark) projectsOfFile = { mark, byFile: new Map() };
+    const hit = projectsOfFile.byFile.get(file);
+    if (hit) return hit;
+    let best = 0;
+    let ids = new Set();
+    for (const v of versionPaths.all()) {
+      const close = closenessTo(file, oneSpelling(v.source_path));
+      if (close > best) {
+        best = close;
+        ids = new Set([v.project_id]);
+      } else if (close && close === best) {
+        ids.add(v.project_id);
+      }
+    }
+    if (projectsOfFile.byFile.size > 500) projectsOfFile.byFile.clear();
+    projectsOfFile.byFile.set(file, ids);
+    return ids;
+  }
   router.use('/hub/files', openCors);
-  router.get('/hub/files/:token', (req, res) => {
+  router.get('/hub/files/:token', filesLimit, (req, res) => {
     const row = findDeliverablePathByToken.get(req.params.token);
     if (!row) return res.status(404).json({ error: 'not found' });
+    // The gate itself is read fresh every time: a payment or a lock counts at once.
+    const shut = [...projectIdsOfFile(row.relative_path)].map((id) => getProjectRow.get(id)).filter(Boolean)
+      .map((p) => gateOf(db, p)).find((g) => !g.open);
+    if (shut) return sayDownload(res, 403, clientSentence(shut));
     const resolved = deliverables.resolveDeliverablePath(row.relative_path);
     if (!resolved) return res.status(404).json({ error: 'not found' });
     streamFile(req, res, resolved.absolute, resolved.stat, Boolean(row.downloadable));
@@ -732,28 +869,26 @@ function createHubRouter(db, opts = {}) {
   // signed over the version for 90 days, and every click is checked here before it
   // goes on to Bunny with a link of its own for 24 hours, so a download can be
   // refused later without touching an email already sent: `downloadRefusal` is that
-  // check, the one F3's payment rule extends. Opened from an email in a browser, so
-  // it answers in a sentence, not JSON. Nothing about the file is said to a bad link.
+  // check, which asks the download gate (download-gate.js, F3) on every click. Opened
+  // from an email in a browser, so it answers in a sentence, not JSON. Nothing about
+  // the file is said to a bad link.
   const getDownloadVersion = db.prepare(`
     SELECT v.id, v.stage, v.kind, v.project_id, d.not_needed_at
       FROM deliverable_versions v JOIN deliverables d ON d.id = v.deliverable_id WHERE v.id = ?
   `);
-  const getProjectRow = db.prepare('SELECT * FROM projects WHERE id = ?');
   /* Why a version's master can't be downloaded now, as [status, sentence], or null. */
   function downloadRefusal(versionId) {
     const v = getDownloadVersion.get(versionId);
     if (!v || v.kind !== 'video' || v.stage !== 'final' || v.not_needed_at) return [404, 'This file isn’t available any more. Ask the studio for a new link.'];
     const p = getProjectRow.get(v.project_id);
     if (!p) return [404, 'This file isn’t available any more. Ask the studio for a new link.'];
-    // Lock downloads (F4) and the payment rule (F3) land here.
-    if (p.downloads_locked === 1) return [403, 'Downloads for this project are paused. Contact the studio.'];
+    // Lock downloads (F4) and, on a Payment required project, the unlock rule (F3).
+    const gate = gateOf(db, p);
+    if (!gate.open) return [403, clientSentence(gate)];
     // Taken offline (Bunny Slice 11): the master is off Bunny until the studio brings it back.
     if (p.files_offline_at) return [410, 'These files are offline. Ask us and we’ll put them back.'];
     return null;
   }
-  const sayDownload = (res, status, text) => {
-    res.status(status).set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).send(text);
-  };
   router.get('/hub/download/:versionId/:name', mediaLimit, (req, res) => {
     res.set('Referrer-Policy', 'no-referrer');
     const { versionId } = req.params;

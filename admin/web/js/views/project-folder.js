@@ -610,22 +610,142 @@ const ProjectFolder = (() => {
     );
   }
 
-  /* Payments is a stub until F4: the words, and the invoices. */
+  /* ── Payments (merged-admin F4; IA "Project: Payments") ─────────────────
+     In the IA's order: the unlock state in words, naming each thing it still waits
+     for and the fix; the invoices, where Mark paid is; Payment required with any
+     older-terms warning; then the override and Lock downloads, last because they are
+     rarely used and consequential. The rule is the server's (download-gate.js): this
+     only reads folder.payments out. */
+
+  /* An invoice as the studio names it: Hnry's number once it lives there. */
+  const invoiceNames = (unpaid) => (unpaid || []).map((u) => u.number || 'an invoice');
+  const listWords = (names) => (names.length < 2 ? names.join('')
+    : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
+
+  /* One thing the gate waits for, and what fixes it. */
+  function waitingLine(w, today) {
+    switch (w.reason) {
+      case 'downloads_locked':
+        return 'You locked downloads' + (w.at ? ' on ' + ProjectCard.dayMonth(w.at, today) : '') + '. Nothing reaches the client until you unlock them, below.';
+      case 'no_upid':
+        return 'A UPID: a project without one can’t be invoiced or unlocked. Add one to the quote.';
+      case 'not_approved':
+        return w.needed
+          ? 'Approval: ' + w.approved + ' of ' + w.needed + ' items approved. The rest are on the Deliverables tab.'
+          : 'A deliverable: the checklist has none to approve. Add one on the Deliverables tab.';
+      case 'no_invoice':
+        return 'An invoice: this project has none, so it can’t unlock. Create them from the button at the top of this page.';
+      case 'no_final_invoice':
+        return 'The final invoice: only a deposit stands, and the files wait for the one that bills the end of the job.';
+      case 'final_unpaid':
+      case 'invoice_unpaid': {
+        const names = invoiceNames(w.unpaid);
+        return 'Payment of ' + (names.length ? listWords(names) : 'the invoice') + '. Mark ' + (names.length === 1 ? 'it' : 'each') +
+          ' paid below once the money is in.';
+      }
+      default:
+        return 'Something the server didn’t name (' + w.reason + ').';
+    }
+  }
+
+  /* 1. The unlock state: locked or unlocked, and exactly what it waits for. */
+  function unlockMarkup(project, pay, today) {
+    const open = pay.gate.open;
+    let words;
+    if (!open) {
+      words = '<p class="pf-words">Locked. The client can still review, but can’t keep any file until ' +
+        (pay.waiting.length === 1 ? 'this is done:' : 'these are done:') + '</p>' +
+        '<ul class="pf-pay-list">' + pay.waiting.map((w) => '<li>' + esc(waitingLine(w, today)) + '</li>').join('') + '</ul>';
+    } else if (!pay.required) {
+      words = '<p class="pf-words">Unlocked. Payment isn’t required on this project, so the client’s approval is what releases its files' +
+        ' (by email once every item is approved and the invoices are paid).</p>';
+    } else if (pay.releasedAt) {
+      words = '<p class="pf-words">Unlocked. You released the files without a paid invoice on ' + esc(ProjectCard.dayMonth(pay.releasedAt, today)) +
+        ', and every item is approved.</p>';
+    } else {
+      words = '<p class="pf-words">Unlocked. Every item is approved and every invoice is paid, so the client has their files.</p>';
+    }
+    const claimed = pay.claimedAt && !open
+      ? '<p class="pf-notice" role="note">The client pressed “I’ve paid” on ' + esc(ProjectCard.dayMonth(pay.claimedAt, today)) +
+        '. That unlocks nothing: check the money has arrived, then Mark paid on the invoice below.</p>'
+      : '';
+    return (
+      '<section class="panel" aria-labelledby="pf-unlock-h"><div class="panel-head"><h2 class="panel-title" id="pf-unlock-h">Downloads</h2>' +
+      '<span class="pf-chip ' + (open ? 'is-ok' : 'is-alert') + '">' + (open ? 'Unlocked' : 'Locked') + '</span></div>' +
+      '<div class="panel-body">' + words + claimed + '</div></section>'
+    );
+  }
+
+  /* Why the signed terms don't provide for holding files until payment, or ''. */
+  function termsWarning(terms) {
+    if (terms.providesForPayment) return '';
+    if (!terms.signed) {
+      return 'There’s no signed agreement on this project, so nothing the client signed provides for holding their files until payment.';
+    }
+    if (terms.hubOnly) {
+      return 'The only sign-off is the old hub’s, on terms that release files on delivery, so they don’t provide for holding them until payment.';
+    }
+    return 'The client signed the older terms, which release files on delivery, so they don’t provide for holding them until payment.';
+  }
+
+  /* 3. Payment required, with the older-terms warning and the NAS review copies. */
+  function requiredMarkup(project, pay) {
+    const warn = termsWarning(pay.terms);
+    const nas = pay.nasReview;
+    const nasNote = pay.required && nas.length
+      ? '<p class="pf-notice is-alert" role="note">The client can’t see ' + (nas.length === 1 ? 'this item' : 'these items') +
+        ' until ' + (nas.length === 1 ? 'it’s' : 'they’re') + ' on Bunny: a payment project never plays from the NAS. Send ' +
+        (nas.length === 1 ? 'it' : 'each') + ' to Bunny from the Deliverables tab.</p>' +
+        '<ul class="pf-pay-list">' + nas.map((n) => '<li>' + esc(n.title || 'Untitled') + ' v' + n.n + '</li>').join('') + '</ul>'
+      : '';
+    return (
+      '<section class="panel" aria-labelledby="pf-required-h"><div class="panel-head"><h2 class="panel-title" id="pf-required-h">Payment required</h2>' +
+      '<span class="pf-chip ' + (pay.required ? 'is-info' : '') + '">' + (pay.required ? 'On' : 'Off') + '</span></div>' +
+      '<div class="panel-body"><p class="pf-words">' + (pay.required
+        ? 'On. The client’s files wait for the final invoice to be paid, and every review plays from Bunny.'
+        : 'Off. The client’s files go once every item is approved and the job is paid, as on every project before payment.') + '</p>' +
+      (warn ? '<p class="pf-notice' + (pay.required ? ' is-alert' : '') + '" role="note">' + esc(warn) + '</p>' : '') +
+      nasNote +
+      '<div class="pf-pay-acts"><button type="button" class="btn btn-sm" data-act="pay-required" data-write>' +
+      '<span class="spinner"></span>' + (pay.required ? 'Turn off…' : 'Turn on…') + '</button></div>' +
+      '</div></section>'
+    );
+  }
+
+  /* 4. The override and Lock downloads, each its own panel. */
+  function overrideMarkup(project, pay, today) {
+    const panel = (key, title, chip, words, button) =>
+      '<section class="panel" aria-labelledby="pf-' + key + '-h"><div class="panel-head"><h2 class="panel-title" id="pf-' + key + '-h">' + title + '</h2>' +
+      (chip ? '<span class="pf-chip ' + chip[1] + '">' + chip[0] + '</span>' : '') + '</div>' +
+      '<div class="panel-body"><p class="pf-words">' + words + '</p><div class="pf-pay-acts">' + button + '</div></div></section>';
+    const release = pay.required
+      ? panel('release', 'Release without payment', pay.releasedAt ? ['Released', 'is-info'] : null,
+        pay.releasedAt
+          ? 'Released ' + esc(ProjectCard.dayMonth(pay.releasedAt, today)) + ': the files go without a paid invoice once every item is approved.'
+          : 'For a job paid some other way: releases the files without a paid invoice. Every item still has to be approved.',
+        '<button type="button" class="btn btn-sm" data-act="pay-release" data-write><span class="spinner"></span>' +
+        (pay.releasedAt ? 'Withdraw release…' : 'Release files…') + '</button>')
+      : '';
+    const lock = panel('lock', 'Lock downloads', pay.lockedAt ? ['Locked', 'is-alert'] : null,
+      pay.lockedAt
+        ? 'Locked ' + esc(ProjectCard.dayMonth(pay.lockedAt, today)) + '. The client can review but can’t keep any file, and no files email goes.'
+        : 'Takes the client’s access to their files away without touching an invoice. It can’t recall files already downloaded.',
+      '<button type="button" class="btn btn-sm' + (pay.lockedAt ? '' : ' btn-danger') + '" data-act="pay-lock" data-write><span class="spinner"></span>' +
+      (pay.lockedAt ? 'Unlock downloads…' : 'Lock downloads…') + '</button>');
+    return release + lock;
+  }
+
   function paymentsMarkup(project, today) {
-    const required = project.delivery.flags.includes('payment_required');
+    const pay = folder.payments;
     const invoices = folder.invoices.filter((i) => i.status !== 'void')
       .concat(folder.invoices.filter((i) => i.status === 'void'))
       .map((inv) => invoiceDoc(inv, today));
     return (
-      '<section class="panel" aria-labelledby="pf-unlock-h"><div class="panel-head"><h2 class="panel-title" id="pf-unlock-h">Downloads</h2></div>' +
-      '<div class="panel-body"><p class="pf-words">' +
-      (required
-        ? 'Payment is required on this project: downloads wait for it.'
-        : 'Payment isn’t required on this project, so the client’s approval is what releases its files.') +
-      '</p></div></section>' +
+      (pay ? unlockMarkup(project, pay, today) : '') +
       docsPanel('Invoices', 'pf-invoices-h', invoices, needsInvoices(project)
         ? 'None made yet. Create them from the button at the top of this page.'
-        : 'No invoices on this project.')
+        : 'No invoices on this project.') +
+      (pay ? requiredMarkup(project, pay) + overrideMarkup(project, pay, today) : '')
     );
   }
 
@@ -999,6 +1119,7 @@ const ProjectFolder = (() => {
       return post('unarchive', undefined, button, 'Unarchiving…', 'Back in Complete.')
         .catch((err) => showActionError('Couldn’t unarchive: ' + failureText(err)));
     }
+    if (id === 'pay-required' || id === 'pay-release' || id === 'pay-lock') return openPayment(id, button);
     if (id === 'duplicate') return duplicate(lead(), button);
     if (id === 'as-client') return viewAsClient(button);
     if (id === 'delete') return openConfirm(button, {
@@ -1009,6 +1130,72 @@ const ProjectFolder = (() => {
       run: remove,
     });
     return undefined;
+  }
+
+  /* The Payments panel's three switches (F4), each behind a confirmation that says
+     what it does to the client's files. Focus comes back to the switch. */
+  function openPayment(id, button) {
+    const pay = folder.payments;
+    if (!pay) return undefined;
+    const write = (action, body, working, ok) => (b) => post(action, body, b, working, ok).then((reply) => {
+      const again = root.querySelector('[data-act="' + id + '"]');
+      if (again) again.focus();
+      return reply;
+    });
+    const opts = { title: '', body: '', confirm: '', danger: false, run: null };
+    if (id === 'pay-required') {
+      const on = !pay.required;
+      if (on) {
+        const warn = termsWarning(pay.terms);
+        const nas = pay.nasReview.length;
+        Object.assign(opts, {
+          title: 'Turn on Payment required?',
+          body: 'The client’s files then wait for the final invoice to be paid: every download link and the files email. ' +
+            'Reviews play from Bunny only, so a publish from the NAS is refused.' +
+            (nas ? ' ' + nas + (nas === 1 ? ' item the client has plays' : ' items the client has play') +
+              ' from the NAS: the client won’t see ' + (nas === 1 ? 'it' : 'them') + ' until sent to Bunny.' : '') +
+            (warn ? ' ' + warn : ''),
+          confirm: warn ? 'Turn on anyway' : 'Turn on',
+        });
+      } else {
+        Object.assign(opts, {
+          title: 'Turn off Payment required?',
+          body: 'The client’s files then go once every item is approved and the job is paid, as on every project before payment.' +
+            (pay.releasedAt ? ' The release without payment is withdrawn too.' : '') +
+            ' If that’s true already and the files email hasn’t gone, it goes now.',
+          confirm: 'Turn off',
+        });
+      }
+      opts.run = write('payment-required', { on }, 'Saving…', on ? 'Payment required is on.' : 'Payment required is off.');
+    } else if (id === 'pay-release') {
+      const released = !pay.releasedAt;
+      Object.assign(opts, released ? {
+        title: 'Release the files without payment?',
+        body: 'For a job paid some other way. The client’s files go without a paid invoice as soon as every item is approved, ' +
+          'by email, and the invoices stay as they are. Files emailed or downloaded can’t be recalled afterwards.',
+        confirm: 'Release files',
+      } : {
+        title: 'Withdraw the release?',
+        body: 'The files lock again until the invoices are paid. Files already emailed or downloaded can’t be recalled.',
+        confirm: 'Withdraw release',
+      });
+      opts.run = write('downloads-release', { released }, 'Saving…', released ? 'Released without payment.' : 'Release withdrawn.');
+    } else {
+      const locked = !pay.lockedAt;
+      Object.assign(opts, locked ? {
+        title: 'Lock downloads?',
+        body: 'The client can still review, but can’t keep any file: their download links refuse and no files email goes. ' +
+          'The invoices don’t change. Files already downloaded or emailed can’t be recalled.',
+        confirm: 'Lock downloads',
+        danger: true,
+      } : {
+        title: 'Unlock downloads?',
+        body: 'The client’s files are theirs again as far as the payment rule allows. If the files email hasn’t gone and is due, it goes now.',
+        confirm: 'Unlock downloads',
+      });
+      opts.run = write('downloads-lock', { locked }, locked ? 'Locking…' : 'Unlocking…', locked ? 'Downloads locked.' : 'Downloads unlocked.');
+    }
+    return openConfirm(button, opts);
   }
 
   /* View as client (C8): the real portal on this project, in a new tab, read-only.

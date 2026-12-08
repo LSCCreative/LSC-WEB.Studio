@@ -42,6 +42,8 @@ const LSCNeeds = (() => {
     if (item.invoiceId) return InvoiceView.pathOf(item.projectId, item.invoiceId);
     // Revision notes open the item they're on, where the studio reads them (C4).
     if (item.itemId) return project + '/deliverables/' + encodeURIComponent(item.itemId);
+    // Money rows with no invoice to open land on the project's Payments tab (F4).
+    if (item.tab) return project + '/' + encodeURIComponent(item.tab);
     return item.kind === 'new_project' ? project + '/deliverables' : project;
   }
 
@@ -66,6 +68,9 @@ const LSCNeeds = (() => {
       case 'publish_failed':
         // Bunny's reason, in the words bunny-publish.js stored; the item has Send to Bunny again.
         return [item.title + ' v' + item.n, item.error];
+      case 'paid_claim':
+        // The client pressed "I've paid" (F5); nothing unlocks until Mark paid.
+        return ['Pressed “I’ve paid” ' + ago(item.days), 'Check, then Mark paid'];
       case 'final_invoice':
         // No date when the old hub signed it off (R4): it isn't "today".
         return [typeof item.days === 'number' ? 'Everything approved ' + ago(item.days) : 'Everything approved'];

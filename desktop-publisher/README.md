@@ -31,7 +31,10 @@ What it doesn't do:
 ## Build and run
 
 You need Xcode (or its command-line tools) on macOS 14 or later. There are no
-other dependencies.
+other dependencies. With only the command-line tools, the macOS 27 SDK can't build
+SwiftUI (its macros ship with Xcode), so `build-app.sh` builds against the newest
+macOS 26.x SDK instead. `swift test` needs Xcode for the same reason (Swift Testing's
+macros).
 
 ```bash
 cd desktop-publisher
@@ -43,7 +46,9 @@ it into Applications, and add it under System Settings › General › Login Ite
 if you want it there after every restart. The build cache lives in
 `~/Library/Caches/lsc-publisher-build`, outside Google Drive.
 
-It runs in the menu bar only (there's no Dock icon). Click the ↑ icon.
+There's no Dock icon. Opening the app shows its window (and so does opening it again
+while it runs, e.g. from a Desktop link); it also has a ↑ icon in the menu bar, which
+macOS may hide when the menu bar is full.
 
 ## First run
 

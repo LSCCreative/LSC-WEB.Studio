@@ -316,8 +316,8 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
 
 ### Part F — Cost control & close-out (merge task B5)
 
-- [ ] Slice 11: **[API + ADMIN + PORTAL]** Cleanup, plus Take offline. **Built 2026-11-28, not deployed; only the
-      desktop Safari player check is left** (the guardrail; it needs the user's Safari, so it can go with Slice 12's):
+- [x] Slice 11: **[API + ADMIN + PORTAL]** Cleanup, plus Take offline. **Done 2026-12-02:** live since 2026-11-28/29
+      (NAS, then Pages #8); the desktop Safari player check passed 2026-12-02 (the user, on C9 Test v5). Built:
       schema v37, `src/bunny-cleanup.js`, routes `POST /api/projects/:id/files-offline|files-online`, the
       Deliverables tab's Client's files panel, the portal's offline state, and the review's 9 fixes. 1204 server
       tests (17 in `test-bunny-cleanup.js`); checked on scratch at 375 px and desktop; player contract re-run in
@@ -346,31 +346,91 @@ and the 503 when Bunny keys are missing (so no crash loop on deploy).
       client reply carries no Bunny URL while offline, bring back republishes, a NAS file
       gone is reported. | Model: Opus 5.5 | Effort: High
 
-- [ ] Slice 12: Full verification + docs. Run every acceptance criterion in
+- [x] Slice 12: Full verification + docs. Run every acceptance criterion in
       `feature-spec.md` live. Grep the repo, the portal and the widget for key-shaped
       strings. Update `client-hub-docs/NAS-DELIVERABLES.md` (publishing, the tables, the
       webhook, signed links, retention), the admin's `.design/WORKING_NOTES.md` traps and
       `ROADMAP.md`, and any help copy. | Model: Opus 5.5 | Effort: Medium
-      **Started 2026-11-28.** Done: `client-hub-docs/NAS-DELIVERABLES.md` rewritten as built (it was still the
-      pre-merge NAS-link doc; gitignored, Drive only); two traps added to WORKING_NOTES (Storage's recursive
-      folder delete, where the as-built doc lives); help copy read, nothing stale.
-      Code review of the branch (9 findings) all fixed: a photo library keeps one originals tag, cleanup removals
-      guarded against a send, Take offline finishable after unarchiving, hub writes refused while offline, and
-      smaller fixes; 1210 tests. Criterion 7, pattern half:
-      no UUID/hex/secret-assignment/PEM/`.env` in the 400 tracked files (one hit, a public pull-zone host + video
-      id in scratchpad.md). **Left:**
-      - 7, value half: **PASSED 2026-11-28.** `key-scan.js` read the 1Password-mounted `bunny.env` (5 secrets:
-        STORAGE_PASSWORD, STORAGE_TOKEN_KEY, STREAM_API_KEY, STREAM_READ_KEY, STREAM_TOKEN_KEY) and found none of
-        them in 408 files: every tracked file, `client-hub-app/`, `desktop-publisher/` incl. `dist/LSC Publisher.app`,
-        the app's settings and prefs. Criterion 7 done.
-      - Deploy Slice 11: **NAS done 2026-11-28** (`a7ad646`, v37 rehearsed on a backup copy, dry-run cleanup,
-        m6-checks ALL PASS; rollback `lsc-admin:pre-v37` / `app.prev-v37` / `pre-v37-20261128-173607.db`). First dry run:
-        0 versions, 0 strays, no errors. Pages: PR #8, waiting on the user's merge.
-      - Live, on a test project: 3 (a photo folder to Edge Storage, grid/lightbox sizes); 4 (a Final's master,
-        the paid email's `/hub/download` redirect); 5 (renewal while playing); 2's re-send making no duplicate;
-        8 (an imported old-hub project still plays); Slice 11's dry-run log read, Take offline/Bring back online
-        on an archived test project.
-      - The user's devices: 1 on desktop Safari (also Slice 11's guardrail) and iPhone Safari (Slice 5 used Chrome
-        for iOS); 6 with the NAS share mounted on this Mac and LSC Publisher signed in to `app`.
+      **Started 2026-11-28.** Done so far:
+      - Docs: `client-hub-docs/NAS-DELIVERABLES.md` rewritten as built (it was still the pre-merge NAS-link doc;
+        gitignored, Drive only); WORKING_NOTES Bunny traps added and trimmed; help copy read, nothing stale.
+      - Code review of the branch (9 findings) all fixed in `a7ad646`: a photo library keeps one originals tag,
+        cleanup removals guarded against a send, Take offline finishable after unarchiving, hub writes refused
+        while offline, and smaller fixes; 1210 tests. A second review (5 notes issues) fixed 2026-12-01.
+      - Slice 11 deployed: **NAS 2026-11-28** (`a7ad646`, v37 rehearsed on a backup copy, dry-run cleanup,
+        m6-checks ALL PASS; rollback `lsc-admin:pre-v37` / `app.prev-v37` / `pre-v37-20261128-173607.db`); first dry
+        run 0 versions, 0 strays, no errors. **Pages 2026-11-29** (PR #8, merge `3f8010b`).
+      - **7 PASSED.** Pattern half: no UUID/hex/secret-assignment/PEM/`.env` in the 400 tracked files (one hit, a
+        public pull-zone host + video id in scratchpad.md). Value half (2026-11-28, re-run 2026-12-01 after
+        `a7ad646`): `key-scan.js` read the 1Password-mounted `bunny.env` (5 secrets: STORAGE_PASSWORD,
+        STORAGE_TOKEN_KEY, STREAM_API_KEY, STREAM_READ_KEY, STREAM_TOKEN_KEY) and found none of them in 409 files:
+        every tracked file, `client-hub-app/`, `desktop-publisher/` incl. `dist/LSC Publisher.app`, the app's
+        settings and prefs.
+      - Live on C9 Test (PTC9), **2026-11-29:**
+        **2 PASSED:** a plain re-send of Video 1 v4 kept its video (the collection still 2 videos, same ids).
+        **3 PASSED:** new item "Photo test" (`dlv_fb6a7fec`, v1 `ver_315af643`, `Test Media/Online Photo Library`,
+        12 photos) sent (12/12) and published; View as client: grid loads 12 signed `/600/` images, lightbox the
+        signed `/2400/` one; the 12 originals under `original-<tag>/` are identical to the NAS (size + sha256);
+        the portal offers no download (the user's call until F3/F5). Item left published on C9 Test.
+        **4, upload half PASSED:** that re-send uploaded v4's master (368,562,683 bytes, exact).
+        Slice 11's dry-run log read (0/0).
+      - **5 PASSED, with limits (2026-12-01):** the playing case on scratch (fake Bunny, the portal page in a
+        visible Chromium tab; the paused case passed in Slice 9). Hero film v12 playing at 22.5 s; two fatal
+        network errors with a 403 response were **injected into hls.js** (not a real expired link: the fake's
+        links carry no expiry); the page renewed the link on the same `<video>` (`?sig=2` → `?sig=3`), ~300 ms
+        reading 0 while the new source loaded, then on from 22.7 s, still playing; no pause pill, no failure card.
+        Not exercised: the 5-minutes-early renewal timer (`scheduleRenewal`) while playing. Copied-link expiry was
+        checked live in Slice 9 for **Storage** links only (signed 200; unsigned, wrong-token and expired 403);
+        Stream was checked signed 200 / unsigned 403, not expired. The gated download is absent by design: no
+        client reply carries a download until F3/F5.
+      - **8 PASSED server-side (2026-12-01,** read-only on the NAS): the 31 imported old-hub `/hub/files` tokens
+        give 28 × 206 and 3 × 404, as in the M5 rehearsal (those 3 point at September test files deleted then).
+        The live db has no old-hub link-only version. Its NAS-linked ones (PTC9 Video 1 v1, v2: published, no
+        Bunny row) have their files in place in the container; the NAS review route itself wasn't requested,
+        and they weren't watched in the portal.
+      - **4 PASSED (2026-12-01).** The paid email's link, built in the container as `masterForEmail` builds it for
+        PTC9 Video 1 v4, first redirected to a Bunny link that **403'd**: Storage tokens were signed over the
+        encoded path and the master's name has spaces. Fixed in `4fd373e` (sign the decoded path), deployed (NAS
+        at `4fd373e`, m6-checks ALL PASS; rollback `lsc-admin:pre-signfix` / `app.prev-signfix` /
+        `pre-signfix-20261201-154512.db`). Now: signed link 302 → `lscclientmedia.b-cdn.net`, the master 206 at its
+        full 368,562,683 bytes; tampered, missing or expired token 410; the bare Bunny URL 403. Photos with a space
+        or accent in their name had the same fault (they fell back to the NAS copy).
+      - **Take offline / Bring back online live, C9 Test, 2026-12-01/02 (the user's OK).** v4 couldn't be approved
+        (its notes were sent on 27 Nov, so it waits for a v5) and Photo test's approval is a draft's, so with the
+        user's OK both items were marked not needed to make C9 Test Complete, then archived. Explanation shown on
+        keyboard focus and in the dialog. Take offline: ~7 s; log "3 version(s) off Bunny"; all 4 rows `offline`,
+        `files_offline_left` empty; Bunny: both Stream videos gone, the collection empty, the project's Storage
+        folder empty. Unarchived: still Offline, Bring back online offered. Both items marked needed again: the
+        paid link then answered **410** "offline" (while not needed it is a 404, checked before offline); View as
+        client (preview): the notice, both items offline with no link and no media, Video 1's page the offline
+        card with the notes kept and no review buttons. Bring back online: nothing missing or refused; the panel
+        went (online and unarchived); settled in ~8.5 min: v4's video and master (737,125,366 / 737,125,366 counted,
+        read + upload) and the 12 photos ready, v3 left `offline` by design (not current). Afterwards: the paid
+        link 302 → master 206 at 368,562,683 bytes; View as client plays v4 as Bunny HLS and shows the 12 photos
+        from Bunny. C9 Test is back as it was (both items needed, unarchived, online), apart from Photo test's
+        draft approval of 1 Dec. Found: unarchived, the note read "…back.”." (fixed in `6ced650`, deployed 2026-12-02: NAS at `6ced650`, m6-checks
+        ALL PASS, the live script carries it; rollback `lsc-admin:pre-copyfix` / `app.prev-copyfix` / `pre-copyfix-20261202-084102.db`).
+        The paid-files email wasn't sent (no Final approved); its link was checked directly (4 above).
+      **Left:**
+      - **iPhone (part of 1): taken as covered, the user's call 2026-12-02 (no Xcode install).** Slice 5 ran live on
+        the user's iPhone in Chrome for iOS, which is WebKit with the system's native HLS player (the same engine
+        and player as iPhone Safari): v4 played inline and a note went in. The contract also ran at 375 px in
+        Chromium (Slices 4, 11). Not run: iPhone Safari itself.
+      - **6 PASSED 2026-12-02.** The user, with LSC Publisher signed in to `app` and the NAS share mounted, dropped
+        a video on C9 Test's Video 1: v5 (Final, the file on the share) added 22:43Z, sent to Bunny, published
+        22:49Z; Stream video and its 737 MB master (read + upload) ready; no `.lscpart` left. View as client: v5
+        plays as Bunny HLS with its poster, Comment revisions and Approve content offered. The admin never opened
+        the share or the browser for it. On the way: the app showed nothing when opened (menu bar only, and macOS
+        hid its icon), so it now opens its window on launch and on reopen; a Desktop link to
+        `desktop-publisher/dist/LSC Publisher.app`; and `build-app.sh` builds against the macOS 26.x SDK when only
+        the Command Line Tools are installed (the 27 SDK's SwiftUI macros need Xcode; `swift test` too, so the
+        Swift tests weren't re-run).
+      - **1 PASSED 2026-12-02:** desktop Safari, the user on the live portal (C9 Test Video 1 v5, Bunny HLS): no pill
+        before Comment revisions, stamp / re-stamp / play clears, Add note saves without a reload, Approve hidden
+        with the panel open, the stamp on the frame shown; the test note removed (none left on C9 Test). Chrome
+        (Slices 4, 11) and the iPhone (Slice 5, Chrome for iOS = WebKit) as recorded above.
+      **Slice 12 DONE 2026-12-02.** Every acceptance criterion passed (1-8), with the limits written above. Left
+      for later, not criteria: `BUNNY_CLEANUP=on` on the user's OK; the RTF with likely keys in Drive.
+      - `BUNNY_CLEANUP=on` once the user OKs it (it stays a dry run until then).
       - Not a criterion: `client-hub-docs/Bunny.Net Storage zone & Pull Zone Details.rtf` has key labels (likely
         keys) in a Drive-synced folder; gitignored, but worth moving into 1Password and deleting.

@@ -432,6 +432,22 @@ function registerDeliverableRoutes(app, db, opts = {}) {
     }[bunny.status] || 'Send it to Bunny first: the client watches it from there.'];
   }
 
+  /* Why a Payment required project's version would reach the client from the NAS,
+     or null (F4; brief, Payment "Review copy"): payment projects review over Bunny
+     only, since the NAS copy is the file itself, so a download before payment. A
+     video already waits for Bunny (bunnyHold); a photo library would otherwise go
+     from the NAS while Bunny takes it, so here it waits for all of it. */
+  async function nasReview(v) {
+    const why = 'Payment is required on this project, so the client reviews from Bunny only: the NAS copy would let them keep the file before paying.';
+    if (!bunnyOn) return why + ' Publishing to Bunny isn’t set up on this server.';
+    if (v.kind !== 'photos') return null;
+    const photos = await bunnyPublisher.status(v);
+    if (photos.status === 'ready') return null;
+    return why + (photos.status === 'processing'
+      ? ' Bunny is still taking the photos. Publish once they’re all there.'
+      : ' Send the photos to Bunny first.');
+  }
+
   /* Puts the newest version in front of the client. Publishing one that already
      is changes nothing. Bunny's fetch is its own route, above. */
   app.post('/api/projects/:id/deliverables/:itemId/versions/:versionId/publish', async (req, res, next) => {
@@ -453,6 +469,8 @@ function registerDeliverableRoutes(app, db, opts = {}) {
       }
       const held = await bunnyHold(v);
       if (held) return refuse(res, 409, ...held);
+      const nasOnly = p.payment_required === 1 ? await nasReview(v) : null;
+      if (nasOnly) return refuse(res, 409, 'nas_review_refused', nasOnly);
       const now = nowIso();
       let first = false;
       let published = false;

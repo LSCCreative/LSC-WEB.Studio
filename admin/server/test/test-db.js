@@ -817,8 +817,8 @@ test('the v9 steps leave their inputs alone', () => {
   assert.equal(neg.notes.length, 1);
 });
 
-test('the schema knows it is at v37', () => {
-  assert.equal(LATEST_VERSION, 37);
+test('the schema knows it is at v38', () => {
+  assert.equal(LATEST_VERSION, 38);
 });
 
 /**

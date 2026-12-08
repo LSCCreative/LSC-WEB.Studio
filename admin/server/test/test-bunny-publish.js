@@ -440,7 +440,16 @@ test('a Republish sent while a plain publish is running runs after it, not into 
   const p = project();
   const v = await addVersion(p, 'Acme/Hero.mp4');
   const fetchesBefore = bunny.fetches();
-  const [plain, forced, again] = await Promise.all([publish(p, v), publish(p, v, { force: true }), publish(p, v)]);
+  // Three requests sent at once can reach the server in any order, so each goes only
+  // once the one before it has reached Bunny: plain, then the force, then plain again.
+  const reached = async (n) => {
+    for (let i = 0; i < 1000 && bunny.fetches() < fetchesBefore + n; i += 1) await new Promise((r) => setTimeout(r, 2));
+  };
+  const plainP = publish(p, v);
+  await reached(1);
+  const forcedP = publish(p, v, { force: true });
+  await reached(2);
+  const [plain, forced, again] = await Promise.all([plainP, forcedP, publish(p, v)]);
   assert.deepEqual([plain.status, forced.status, again.status], [200, 200, 200]);
   assert.equal(bunny.fetches(), fetchesBefore + 2, 'the plain publish and the force: the third joined the force');
   const mine = bunny.state.videos.filter((x) => x.source && x.source.includes(`/hub/source/${v}/`));

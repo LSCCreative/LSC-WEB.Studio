@@ -252,8 +252,11 @@ reasoning lives in `Project build archive/` (read it only when an item here isn'
   Signed links (Slice 9): Bunny CDN links are signed only in `hub/bunny.js`'s builders (hlsUrl, posterUrl,
   storageUrl), as a reply is built; never store or compare a signed link (the email's set key uses `masterKey`).
   HLS needs the path form with a folder token, or segments 403. An emailed link is never a Bunny link: it is
-  `/hub/download/…` (90 days, checked per click by `downloadRefusal`, which F3 extends).
-  Token auth is ON in both pull zones: a token key missing from `.env` breaks playback. `BUNNY_STORAGE_PASSWORD`
+  `/hub/download/…` (90 days, checked per click by `downloadRefusal`, which asks the download gate).
+- Download gate (F3): every path that lets a client keep a file must ask `server/src/download-gate.js`; the
+  state model shares its money rule (`paymentReason`). Draft Cuts and Take offline stay each route's own check.
+  Token auth is ON in both pull zones: a token key missing from `.env` breaks playback. Bunny checks the token
+  over the DECODED path: sign `a b.jpg`, not `a%20b.jpg` (a master named with a space 403'd live, 2026-12-01). `BUNNY_STORAGE_PASSWORD`
   is `lsc-client-media`'s (Sydney host), not the old `clienthubdata`'s, or every upload 401s.
   `desktop-publisher/` reads the folder reply and the bunny view (`PublisherCore/Models.swift`): renaming a field it
   reads breaks it quietly.
@@ -362,3 +365,9 @@ reasoning lives in `Project build archive/` (read it only when an item here isn'
 - **Hub routes:** their writes take the same pre-write copy as `/api`, after the request is checked. Client sign-in is rate-limited per address and stops after 10 wrong codes per email in 15 minutes. They read the client's address through billing's `clientIp`.
 - **Portal boundaries (M3):** `app.js` always trusts one proxy hop; `TRUST_PROXY` is retired and `clientIp` reads `CF-Connecting-IP` first. The hub's hostname (from `HUB_PUBLIC_BASE_URL`, read off the Host header in one spelling: no port, no trailing dot) serves `/hub/*` and `/health` only. `/health` is plain liveness; the deliverables folder's state is the start-up log and the checklist's own refusals. Billing's CORS skips `/hub` and never grants a `HUB_CORS_ORIGINS` origin. The portal router mounts before billing's `express.json`; raw-body routes go above both.
 - **A full run can stall on a Mac** (seen 2026-11-06, local disk too, not Google Drive as first thought): a file that renders real PDFs (`test-api`, `test-hnry-send`) finishes its tests, then sits at 0% CPU. Its headless Chrome's `chrome_crashpad_handler` outlived Chrome and still holds the test's pipe. Find it with `lsof -p <test pid>` (a unix socket to `chrome_cr`), kill that handler only, or rerun. The flags `--disable-crash-reporter --disable-breakpad` didn't clearly stop it. Not seen on the NAS, which renders with Linux Chromium. Under the same load a real render can also time out (`test-pdf`'s "renders a real PDF", 500 after 30 s); it passes alone.
+- **Payment required projects never play from the NAS (F4).** Their publish waits for Bunny (`nas_review_refused`),
+  `reviewOf` gives null for a version not on Bunny, and the NAS review route 404s. The override
+  (`downloads_released_at`) settles the money only, in `download-gate.js owedReason`; read it there, not
+  `paymentReason`, wherever "is the money settled" is asked.
+- **New terms are told by a phrase (F4):** `payments.js RELEASE_ON_PAYMENT` looks for "released on payment in full" in
+  the newest signed agreement. If the contract's clause 3 wording changes, change the pattern with it.

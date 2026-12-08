@@ -12,7 +12,7 @@
  * kind needs a label there and nothing else.
  *
  *   deemed_approval   (C7)  14 business days after a Final
- *   paid_claim        (C6+) "I've paid" pressed by the client
+ *   paid_claim        (F4)  "I've paid" pressed by the client (F5's button)
  *   revision_notes    (C4)  the client submitted notes
  *   final_invoice     (C5)  everything approved, final invoice not sent
  *   publish_failed    (B2)  Bunny gave up on the newest version of a needed item
@@ -48,8 +48,8 @@ const daysBetween = (from, to) => dayNumber(to) - dayNumber(from);
  * @param {object} db
  * @param {{today: string, briefs: function, rows: Array}} ctx
  *   today (YYYY-MM-DD), projectBriefs(db) and readProjectRows' result.
- * @returns {Array<object>} items: { id, kind, projectId, invoiceId?, name,
- *   client, upid, since, days?, number?, amount? }
+ * @returns {Array<object>} items: { id, kind, projectId, invoiceId?, tab?, name,
+ *   client, upid, since, days?, number?, amount? }  `tab`: the project tab the row opens
  */
 function readNeeds(db, { today, briefs, rows }) {
   /* An item for `row` (project_id, client_id, upid, name): named as a card is,
@@ -76,6 +76,21 @@ function readNeeds(db, { today, briefs, rows }) {
       id: 'deemed_approval:' + c.versionId,
     });
   });
+
+  // "I've paid" (F4; the client's button is F5's): the client says they've paid and the
+  // money isn't settled yet. Only while the project reads Payment claimed (delivery.js),
+  // so it leaves when the invoice is marked paid or the studio releases the files.
+  // The row opens Payments, where Mark paid is.
+  const claims = new Map(db.prepare(`
+    SELECT id, payment_claimed_at FROM projects WHERE payment_claimed_at IS NOT NULL AND archived_at IS NULL
+  `).all().map((r) => [r.id, r.payment_claimed_at]));
+  rows.map((r) => r.project).filter((p) => claims.has(p.id) && p.delivery.badge === 'payment_claimed')
+    .sort((a, b) => String(claims.get(a.id)).localeCompare(String(claims.get(b.id))))
+    .forEach((p) => {
+      const since = sydneyDay(claims.get(p.id));
+      items.push({ id: 'paid_claim:' + p.id, kind: 'paid_claim', projectId: p.id, name: p.name,
+        client: p.client.businessName || p.client.contactName, upid: p.upid, since, days: daysBetween(since, today), tab: 'payments' });
+    });
 
   // Revision notes (C4): a set the client sent on the newest version they have, until the
   // studio publishes the next one. One row per item; the oldest waiting first.
@@ -156,7 +171,7 @@ function readNeeds(db, { today, briefs, rows }) {
   // version (delivery.js itemApproved). A draft's, or one on a file since replaced, isn't
   // when everything got approved. Items the old hub signed off (R4) carry no date, so a
   // project with only those has none and the row says so, never "today".
-  // Its draft final, when there is one, is where the row opens.
+  // Its draft final, when there is one, is where the row opens; otherwise Payments (IA).
   const billed = new Set(db.prepare(`
     SELECT DISTINCT project_id FROM invoices WHERE kind IN ('final', 'single', 'legacy') AND status IN ('scheduled', 'sent', 'paid')
   `).all().map((r) => r.project_id));
@@ -172,15 +187,20 @@ function readNeeds(db, { today, briefs, rows }) {
      WHERE d.not_needed_at IS NULL
      GROUP BY d.project_id
   `).all().map((r) => [r.project_id, r.at]));
+  // A Payment required project the studio released without payment (F4) was paid some
+  // other way: nothing to prompt for.
+  const released = new Set(db.prepare(`
+    SELECT id FROM projects WHERE payment_required = 1 AND downloads_released_at IS NOT NULL
+  `).pluck().all());
   rows.map((r) => r.project).forEach((p) => {
     const { checklist, badge, group } = p.delivery;
     if (group === 'pipeline' || badge === 'archived' || p.stage === 'declined' || p.stage === 'paid') return;
-    if (checklist.open > 0 || checklist.approved === 0 || billed.has(p.id)) return;
+    if (checklist.open > 0 || checklist.approved === 0 || billed.has(p.id) || released.has(p.id)) return;
     const since = sydneyDay(lastSignOff.get(p.id)) || null;
     const invoiceId = draftFinal.get(p.id);
     items.push({ id: 'final_invoice:' + p.id, kind: 'final_invoice', projectId: p.id, name: p.name,
       client: p.client.businessName || p.client.contactName, upid: p.upid, since, days: since ? daysBetween(since, today) : null,
-      ...(invoiceId ? { invoiceId } : {}) });
+      ...(invoiceId ? { invoiceId } : { tab: 'payments' }) });
   });
 
   // Quote awaiting reply: still sent after QUOTE_DAYS. Sent today is day 0.
