@@ -89,6 +89,9 @@ const config = {
     clientId: (process.env.ZAPIER_CREDENTIALS_CLIENT_ID || '').trim(),
     clientSecret: (process.env.ZAPIER_CREDENTIALS_CLIENT_SECRET || '').trim(),
     timeoutSeconds: Number(process.env.HNRY_TIMEOUT_SECONDS || 60),
+    // Asking Hnry about every 15 minutes whether its invoices are paid (F6,
+    // hnry-paid.js). On whenever Hnry is set up; HNRY_PAID_POLL=0 turns it off.
+    paidPoll: process.env.HNRY_PAID_POLL !== '0',
   },
   // Writing bookings to the connected calendar (task 14, G4) is on whenever a
   // calendar is connected. GOOGLE_CALENDAR_WRITE=0 switches it off for a server

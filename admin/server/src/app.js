@@ -33,6 +33,7 @@ const { createFilesRelease } = require('./files-release');
 const { createOutbox } = require('./sends');
 const { createHnry } = require('./hnry');
 const { createHnryPusher } = require('./hnry-push');
+const { createHnryPaidPoller } = require('./hnry-paid');
 const { createHubRouter } = require('./hub/routes');
 const { createBunnyPublisher } = require('./bunny-publish');
 const { createWebRouter, WEB_DIR } = require('./web');
@@ -255,6 +256,12 @@ function createApp(db, opts = {}) {
   const hnryPush = createHnryPusher(db, hnry, { now: opts.now });
   app.locals.hnry = hnry;
   app.locals.hnryPush = hnryPush;
+  // Hnry's PAID, asked about every 15 minutes (F6): recorded as Mark paid would,
+  // then the client's files are checked. index.js starts it.
+  app.locals.hnryPaid = createHnryPaidPoller(db, hnry, {
+    busy: hnryPush.busy,
+    onPaid: (projectId) => app.locals.filesRelease && app.locals.filesRelease.check(projectId),
+  });
 
   // ── /health — the only route besides /login that never requires a session,
   // and the one health check for billing and the portal both (merge safeguard

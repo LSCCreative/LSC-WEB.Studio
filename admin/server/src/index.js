@@ -37,6 +37,13 @@ function main() {
   app.locals.filesRelease.start();
   // Bunny cleanup (Slice 11): daily, a dry run unless BUNNY_CLEANUP=on.
   if (app.locals.bunnyPublisher.cleanup) app.locals.bunnyPublisher.cleanup.start();
+  // Hnry's PAID (F6): asked about every 15 minutes, first a minute after boot.
+  if (config.hnry.paidPoll) {
+    const on = app.locals.hnryPaid.start();
+    console.log(`[hnry-paid] ${on ? 'checking Hnry for paid invoices every 15 minutes' : 'off: Hnry is not set up'}`);
+  } else {
+    console.log('[hnry-paid] off (HNRY_PAID_POLL=0)');
+  }
   console.log(`[mail] ${config.smtp.pass && config.mailFrom ? `connected as ${config.mailFrom}` : 'not set up (no SMTP key / MAIL_FROM)'}`);
   // Without it every email with a link fails with no_app_url (C7): say so at boot.
   if (!config.appUrl) console.log(`[mail] APP_URL ${process.env.APP_URL ? 'is not an http(s) address' : 'is not set'}: emails with a link will fail until it is`);
@@ -55,6 +62,7 @@ function main() {
     app.locals.outbox.stop();
     app.locals.deemedReminders.stop();
     app.locals.filesRelease.stop();
+    app.locals.hnryPaid.stop();
     server.close(() => {
       try { db.close(); } catch (_) { /* already closed */ }
       process.exit(0);
