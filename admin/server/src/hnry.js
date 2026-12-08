@@ -13,9 +13,13 @@
  *     GST, no comments (rechecked on the account 2026-10-23), no send, no card
  *     toggle (card payment is on by default in Hnry).
  *   - Add Item to Existing Invoice: one more line, onto a draft.
- *   - Find Invoice: by client or by PO/reference; sees drafts.
+ *   - Find Invoice: by client or by PO/reference; sees drafts, and an
+ *     invoice's status: on a real paid invoice it reports PAID (F2, checked by
+ *     the user 2026-12-08).
  *   - Find or Create Client: by name.
- *   There is no trigger and no "paid" signal, so paid stays manual.
+ *   There is no trigger, so "paid" is found by asking: hnry-paid.js runs Find
+ *   Invoice on each unpaid invoice that lives in Hnry about every 15 minutes
+ *   (F6). Mark paid stays for everything else.
  *
  * A call returns a small plain object or throws an HnryError with a short
  * `code` the screens can turn into words:
@@ -118,10 +122,22 @@ function toInvoice(raw) {
   return {
     id,
     number,
-    status: typeof status === 'string' ? status.toUpperCase() : null,
+    status: typeof status === 'string' ? status.trim().toUpperCase() : null,
     poNumber: typeof poNumber === 'string' ? poNumber : null,
     clientId: typeof client === 'string' ? client : null,
   };
+}
+
+/* The day Hnry says it was paid, YYYY-MM-DD, or null. The field's name in
+   Zapier's answer isn't pinned down (F2 read the status only), so a short list
+   of likely spellings is tried and only a value that starts with a real date is
+   kept: the caller uses its own day when there is none. */
+const PAID_KEYS = ['paidAt', 'paidDate', 'paid_at', 'paid_date', 'paidOn', 'Paid At', 'Paid Date', 'Paid On',
+  'paymentDate', 'payment_date', 'Payment Date', 'datePaid', 'Date Paid'];
+function paidOnOf(raw) {
+  const v = pick(raw, PAID_KEYS);
+  const m = typeof v === 'string' ? /^(\d{4}-\d{2}-\d{2})/.exec(v.trim()) : null;
+  return m && !Number.isNaN(Date.parse(`${m[1]}T00:00:00Z`)) ? m[1] : null;
 }
 
 function toClient(raw) {
@@ -337,7 +353,7 @@ function createHnry(config = {}, transport) {
      * reference (a search that matches "INV-X-D" inside "INV-X-D2") is no match;
      * one with this reference that Hnry has sent or paid, or that sits on another
      * client, is never adopted and lines added to it: that is `po_in_use`. A row
-     * with no status is read as a draft (the search sees drafts only, so far), and
+     * with no status is read as a draft (it also returns sent and paid ones: F2), and
      * one that names no client is taken as this client's; one with no PO is no
      * match, so the worst a missing field can do is make a second draft, never
      * touch the wrong invoice.
@@ -354,7 +370,27 @@ function createHnry(config = {}, transport) {
       }
       return null;
     },
+
+    /**
+     * Where one of our invoices stands in Hnry (F6): { id, number, status,
+     * paidOn } for the row whose Hnry id is `invoiceId`, or null when the search
+     * by its reference doesn't return it (deleted in Hnry, or not found). Matched
+     * on Hnry's id alone, never the reference: another invoice that happens to
+     * carry the same reference is never read as this one. A row Zapier hands back
+     * without an id and number is skipped, not a failure.
+     */
+    async invoiceStatus({ poNumber, invoiceId } = {}) {
+      const want = text(poNumber, 'The reference', 100);
+      const id = text(invoiceId, 'The Hnry invoice', 200);
+      const rows = await call(ACTIONS.findInvoice, { queryField: PO_QUERY_FIELD, poNumber: want });
+      for (const raw of rows) {
+        let inv;
+        try { inv = toInvoice(raw); } catch (_) { continue; }
+        if (inv.id === id) return { id: inv.id, number: inv.number, status: inv.status, paidOn: paidOnOf(raw) };
+      }
+      return null;
+    },
   };
 }
 
-module.exports = { createHnry, zapierTransport, HnryError, ACTIONS, PO_QUERY_FIELD };
+module.exports = { createHnry, zapierTransport, HnryError, ACTIONS, PO_QUERY_FIELD, paidOnOf };

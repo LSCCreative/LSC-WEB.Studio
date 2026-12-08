@@ -167,7 +167,9 @@ reasoning lives in `Project build archive/` (read it only when an item here isn'
   writer of invoice figures, `repriceFinal`, flags an in-Hnry final `hnry_changed` instead. A new
   writer of `totals_json`/`extras_json`/`less_invoice_id` must do one or the other.
 - Hnry is the invoice rail: invoices are made there as drafts (deposit/single at acceptance, the final
-  on request) and the user sends them from Hnry. Paid is never read back: Mark paid stays manual.
+  on request) and the user sends them from Hnry. Paid is read back by asking (F6, `hnry-paid.js`, every
+  15 min): Hnry's PAID goes through `mark-paid.js recordPaid`, the one paid write Mark paid shares, with
+  `paid_via` NULL (Hnry doesn't say how). Matched on Hnry's id, never the reference alone.
   Acceptance never waits on or fails because of Zapier (the push runs after commit; a failure is
   recorded on the row for Retry). The GST guard pushes nothing while any figure carries GST or Settings
   says registered (brief C2). Lines come from STORED totals and must sum to `amountDue` to the cent;

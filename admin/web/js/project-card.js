@@ -280,7 +280,7 @@ const ProjectCard = (() => {
         (d.lines > 1 ? ' (' + d.lines + ' lines)' : '');
       case 'hnry_push_failed': return (d.number || 'Invoice') + ' didn’t reach Hnry' + (d.message ? ': ' + d.message : '');
       case 'invoice_paid': return (d.number || 'Invoice') + ' paid' + (typeof d.amount === 'number' ? ', ' + fmt(d.amount) : '') +
-        (d.via === 'card' ? ' by card' : d.via === 'bank' ? ' by bank transfer' : '');
+        (d.via === 'card' ? ' by card' : d.via === 'bank' ? ' by bank transfer' : '') + (d.by === 'hnry' ? ' (seen in Hnry)' : '');
       case 'invoice_voided': return (d.number || 'Invoice') + ' voided' + (d.reason ? ': ' + d.reason : '') +
         (d.replacement ? '. Replaced by ' + d.replacement : '');
       case 'invoice_edited': return (d.number || 'Invoice') + ' edited' +

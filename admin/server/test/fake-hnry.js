@@ -5,8 +5,9 @@
  * that pushes an invoice (H3, H4, H5). It behaves the way the real account did
  * on 2026-10-22/23: Create Invoice makes a DRAFT with one line (sent in
  * `invoiceItems`) and a Hnry number, Add Item adds a line to a draft, Find
- * Invoice by reference takes no client, sees drafts only and names each row's
- * client, Find or Create Client matches by name.
+ * Invoice by reference takes no client and names each row's client (it returns
+ * sent and paid invoices too, with their status: F2, 2026-12-08), Find or
+ * Create Client matches by name.
  *
  *   const fake = fakeHnry();
  *   const hnry = createHnry({}, fake);
@@ -16,6 +17,7 @@
  *   fake.calls                            // every call, in order: { name, inputs }
  *   fake.total(invoiceId)                 // the sum of that draft's lines, in cents
  *   const release = fake.hold()           // every call waits (Hnry "slow") until release()
+ *   fake.setStatus(invoiceId, 'PAID', { paidDate: '2026-10-05' }) // the user sends / the client pays in Hnry
  */
 function fakeHnry() {
   const clients = [];
@@ -53,6 +55,13 @@ function fakeHnry() {
       let release;
       gate = new Promise((resolve) => { release = resolve; });
       return () => { gate = null; release(); };
+    },
+
+    setStatus(invoiceId, status, extra = {}) {
+      const inv = invoices.find((i) => i.id === invoiceId);
+      if (!inv) throw new Error('no such invoice');
+      inv.status = status;
+      Object.assign(inv, extra);
     },
 
     total(invoiceId) {
@@ -109,13 +118,16 @@ function fakeHnry() {
         }
         case 'findInvoice': {
           // As the real search by "PO Number or Reference" (2026-10-23): the
-          // reference only, no client; drafts only; each row names its client.
+          // reference only, no client; each row names its client and its status
+          // (a paid one says PAID: F2), and a paid date when the test set one.
           if (inputs.clientId !== undefined) throw new Error('A reference search takes no client');
           return invoices
-            .filter((i) => i.poNumber === inputs.poNumber && i.status === 'DRAFT')
+            .filter((i) => i.poNumber === inputs.poNumber)
             .map((i) => {
               const c = clients.find((x) => x.id === i.clientId);
-              return { id: i.id, invoiceNumber: i.invoiceNumber, status: i.status, poNumber: i.poNumber, client: { id: i.clientId, name: c ? c.name : null } };
+              const row = { id: i.id, invoiceNumber: i.invoiceNumber, status: i.status, poNumber: i.poNumber, client: { id: i.clientId, name: c ? c.name : null } };
+              if (i.paidDate) row.paidDate = i.paidDate;
+              return row;
             });
         }
         default:

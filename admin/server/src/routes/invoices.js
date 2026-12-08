@@ -18,6 +18,7 @@ const { readFolder, logActivity, todayOf, isYmd, projectBriefs } = require('./pr
 const { sendRequest, addSend, cancelPending, sydneyDate } = require('../sends');
 const { newToken } = require('../public');
 const { releaseView } = require('../files-release');
+const { recordPaid } = require('../mark-paid');
 
 const PAID_VIA = ['bank', 'card'];
 const LIST_LIMIT = 5;
@@ -466,29 +467,9 @@ function registerInvoiceRoutes(app, db, opts = {}) {
     if (!isYmd(paidAt)) return res.status(400).json({ error: 'paid_at_invalid', message: 'Choose the date it was paid.' });
     if (paidAt > todayOf(req)) return res.status(400).json({ error: 'paid_at_future', message: 'The payment date can’t be after today.' });
     if (!PAID_VIA.includes(via)) return res.status(400).json({ error: 'paid_via_invalid', message: 'Choose how it was paid.' });
-    const now = nowIso();
-    db.transaction(() => {
-      // One the client never got (a draft, or one whose email hadn't gone)
-      // is issued the day it was paid (C4): a tax invoice carries a date, and
-      // one issued after its own payment would read wrong. A sent one keeps
-      // the dates it went out with.
-      const unsent = row.status === 'draft' || row.status === 'scheduled';
-      db.prepare(`
-        UPDATE invoices SET status = 'paid', paid_at = ?, paid_via = ?, updated_at = ?,
-               issued_at = CASE WHEN ? AND (issued_at IS NULL OR issued_at > ?) THEN ? ELSE issued_at END,
-               due_at = CASE WHEN ? AND due_at IS NULL THEN ? ELSE due_at END
-         WHERE id = ?
-      `).run(paidAt, via, now, unsent ? 1 : 0, paidAt, paidAt, unsent ? 1 : 0, paidAt, row.id);
-      // Paid before its scheduled email went: the email would ask for money already in.
-      cancelPending(db, 'invoice', [row.id], now);
-      // The client's "I've paid" (F5) is answered: the studio has acted on the money.
-      // A claim kept would make the next invoice read as claimed before they pay it.
-      db.prepare('UPDATE projects SET payment_claimed_at = NULL WHERE id = ?').run(row.project_id);
-      touch(row, now);
-      logActivity(db, row.project_id, 'invoice_paid', {
-        invoiceId: row.id, number: row.number, paidAt, via, amount: invoiceJson(db, row).amountDue,
-      }, now);
-    })();
+    // Shared with Hnry's PAID (F6): null when it was paid meanwhile, which
+    // answers as `already` like the check above.
+    if (!recordPaid(db, row.id, { paidAt, via }, nowIso())) return reply(req, res, row.id, { already: true });
     // The whole job paid, and every item approved: the client's files go now (C10).
     // Awaited, so the message says what happened, but only so long: past that it says
     // "still sending" and the send carries on (a saved payment never looks failed).
