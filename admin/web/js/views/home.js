@@ -758,6 +758,8 @@ const HomeView = (() => {
     LSCNeeds.bind(root, handlers.onAuthLost);
     Object.keys(LISTS).forEach(loadList);
     loadActivity();
+    // Arriving here moved focus off the screen it was on: start from the title (Z1).
+    LSCUtil.landFocus(root);
   }
 
   return {
