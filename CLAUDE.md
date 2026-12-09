@@ -100,13 +100,26 @@ Holds superseded assets and stale docs. Don't read or search it by default —
 only look inside if something needed for the current task is missing from
 the active project.
 
+## Internal Docs (private repo)
+
+This repo is public on GitHub. Plans, hand-off notes, runbooks and design docs live in the
+private repo `LSCCreative/lsc-internal-docs`, checked out at `internal/` (gitignored here),
+with the same paths they had in this repo: `internal/scratchpad.md`,
+`internal/.design/merged-admin/TASKS.md`, `internal/admin/.design/ROADMAP.md`, and so on.
+
+- No `internal/` folder? From the repo root: `gh repo clone LSCCreative/lsc-internal-docs internal`.
+- Commit and push doc changes inside `internal/` (its own git repo), never in this repo.
+- Never put a new internal doc, NAS detail or hand-off note in this repo's tracked files.
+- Still no credentials in `internal/` either: they live in 1Password.
+
 ## Agent Handoff Protocol
 
-- On session start, read `feature-spec.md`, `buildplan.md`, and
-  `scratchpad.md` before doing anything else.
-- Work strictly on the first unchecked task (`[ ]`) in `buildplan.md`. Don't
+- On session start, read `internal/feature-spec.md`, `internal/buildplan.md`, and
+  `internal/scratchpad.md` before doing anything else. The plan for the current
+  work is `internal/.design/merged-admin/TASKS.md`.
+- Work strictly on the first unchecked task (`[ ]`) in `internal/buildplan.md`. Don't
   jump ahead to later slices.
-- Log active progress, test failures, and execution state in `scratchpad.md`
+- Log active progress, test failures, and execution state in `internal/scratchpad.md`
   as you go.
 - Before session end or a context wipe: update `scratchpad.md` with handoff
   notes for the next agent, and mark finished items `[x]` in `buildplan.md`.
@@ -126,7 +139,7 @@ reason (e.g. "touches the player contract and the database").
 
 - Do this when the user asks "what's next" or names a new task, not only at
   slice handoff. Use the slice's `Model:` / `Effort:` tag from `buildplan.md`
-  (or the task's tag in `.design/merged-admin/TASKS.md`) when one exists;
+  (or the task's tag in `internal/.design/merged-admin/TASKS.md`) when one exists;
   otherwise judge it from the work.
 - Rule of thumb: Opus 5.5 + High for schema/migrations, auth, payment, the video
   player and anything hard to undo; Sonnet 5.5 + Medium for contained UI or

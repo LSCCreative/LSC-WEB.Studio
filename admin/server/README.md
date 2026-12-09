@@ -4,7 +4,7 @@ The NAS-hosted replacement for the Electron app. Node + Express + SQLite in one
 Docker container. Runs identically on the Mac today and on the DXP4800 Pro when
 it arrives — the only thing that changes is where `DATA_DIR` points.
 
-See `.design/nas-hosted-billing/DESIGN_BRIEF.md` for the why.
+See `internal/admin/Project build archive/tracks/nas-hosted-billing/DESIGN_BRIEF.md` (private docs repo) for the why.
 
 ## Running it locally
 
@@ -84,4 +84,4 @@ No UI is needed for any of it.
 ## Not done yet
 
 Estimates, clients, pricing and settings APIs; backups; server-side PDF; the
-whole UI port. See `.design/nas-hosted-billing/TASKS.md`.
+whole UI port. See `internal/admin/Project build archive/tracks/nas-hosted-billing/TASKS.md`.

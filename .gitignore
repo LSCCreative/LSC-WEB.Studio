@@ -5,10 +5,11 @@
 #  Keep ALL credentials out of it.
 # ─────────────────────────────────────────────────────────────────────
 
-# Internal workspace: planning docs, runbooks, Bunny credentials.
-# Never published.
-client-hub-docs/
+# Internal docs live in the PRIVATE repo LSCCreative/lsc-internal-docs, checked out here
+# at internal/ (plans, hand-off notes, runbooks, design docs). Never commit them here.
+internal/
 .design/
+client-hub-docs/
 
 # Credentials — belt and braces, in case a file is ever moved out of the folder above.
 *.rtf
@@ -45,8 +46,6 @@ LSC-Service-Agreement*
 Visual Design/
 .credentials.local.md
 
-# Billing's working docs are tracked; the .design/ rule above is for this repo's own.
-!admin/.design/
 
 # The portal's copy of the admin's tokens and fonts, made by scripts/copy-portal-tokens.sh
 # (locally, and by the Pages workflow at deploy). Never edited or committed here.
