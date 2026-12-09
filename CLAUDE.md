@@ -21,20 +21,55 @@ allow-list of paths only. A new public file or folder must be added to that list
 
 ## Coding Standards
 
-- Follow the Cross-Device Responsive Architecture rules below for CSS/layout work on the marketing site.
-  The admin (`admin/web/`) follows its own conventions in `admin/web/README.md` instead.
+- Follow the responsive rule for the area you are working in (next section). Each
+  area has one rule; they differ on purpose.
 - Keep the client-hub-app as a single self-contained HTML file unless asked to split it.
 - Don't touch `_archive/` unless a task explicitly needs something from it (see below).
 
-## 📱 Cross-Device Responsive Architecture & Viewport Locks
+## 📱 Responsive Rules: One Per Area
 
-Scope: the marketing site (`index.html`, `css/`, `js/`) only. The admin in
-`admin/web/` is an app, not this site: it has its own phone-first shell
-(`admin/web/css/shell.css`) and conventions (`admin/web/README.md`), and these
-rules don't apply to it.
+The repo has three areas, and each one has a single written rule. Work out which
+area a file belongs to before writing CSS for it.
+
+| Area | Files | Rule |
+| --- | --- | --- |
+| Marketing site | `index.html`, `faq.html`, `css/`, `js/` | Desktop Preservation Law: desktop-first, phone and tablet changes appended in `max-width` queries |
+| Client Portal | `client-hub-app/index.html` | Mobile-first in the page's own `<style>`, widened with `min-width` queries |
+| Admin | `admin/web/` | Mobile-first for new CSS; older screens adapt through `admin/web/css/responsive.css` |
+
+Shared by the Portal and the Admin (both on `css/tokens.css` names): below 768px every
+target is at least `--touch-min` (44px), and form fields are at least 16px so iOS doesn't
+zoom.
+
+### Client Portal (`client-hub-app/index.html`)
+
+- Base rules are the phone layout. Widen with `@media (min-width: 768px)` (tablet and up)
+  and `@media (min-width: 993px)` (desktop-only touches). Phone-only fixes that override
+  a shared base rule go in `@media (max-width: 767px)`.
+- Bands: phone <768px, tablet 768–992px, desktop ≥993px.
+- Cards and grids are one column on phones. An action that appears only on `:hover` must
+  be visible all the time on touch screens.
+- The payment step and locked states are one column at every width, with the amount and
+  next step visible without scrolling on a phone.
+- All CSS stays inside the page's single `<style>` block (see Coding Standards).
+
+### Admin (`admin/web/`)
+
+- Bands: mobile <768px, tablet 768–1099px, desktop ≥1100px.
+- New CSS is mobile-first in its own file, from `tokens.css` names.
+- Older screens adapt through `css/responsive.css`, which is linked last and keeps every
+  rule inside a media query. Add to it rather than rewriting those screens' base CSS.
+- The shell (`css/shell.css`) owns the header at every width. Top tabs stay visible on
+  phones (no hamburger); the sub-nav scrolls sideways.
+- A table that stacks on a phone needs `data-label` on every cell.
+- Details and the reasons behind them: `admin/web/README.md`.
+
+### Marketing site (`index.html`, `faq.html`, `css/`, `js/`)
 
 Treat desktop and mobile as two distinct visual mediums. Never write blended
-CSS that compromises one device for the other.
+CSS that compromises one device for the other. The law protects existing desktop
+styles in `css/main.css`. A new page with its own stylesheet (like `css/faq.css`)
+has no desktop styles to protect yet, so it may be written mobile-first.
 
 1. **Desktop Preservation Law (Immutable)** — baseline selectors stay reserved
    for the locked desktop experience (>992px). Never alter, refactor, or
