@@ -1134,3 +1134,32 @@
     justify-content: center;
   }
 }
+
+/* ── Z1: the last thumb targets under 44px ─────────────────────────────────
+   Found by measuring what a tap at 375px actually hits (merged-admin Z1). The
+   header's Needs you count and account button were 44px tall but 34px and
+   40px wide. A project's client line and each deliverable's title link are a
+   line of text on their own, so the inline-link exemption doesn't cover them:
+   they get the info button's invisible hit area, 44px tall and centred on the
+   text, so the rows keep their height. */
+@media (max-width: 767px) {
+  .shell-needs,
+  .shell-account {
+    min-width: var(--touch-min);
+    justify-content: center;
+  }
+  .pf-client a,
+  .dlv-row-title a {
+    position: relative;
+  }
+  .pf-client a::after,
+  .dlv-row-title a::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: var(--touch-min);
+    transform: translateY(-50%);
+  }
+}

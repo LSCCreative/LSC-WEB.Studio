@@ -106,6 +106,10 @@
   .link:hover{ color:var(--color-text-primary); }
   .link-accent{ color:var(--color-accent-text); }
   .back-link{ text-decoration:none; text-transform:uppercase; }
+  /* A screen's title is its <h1> (Z1): where a screen reader starts reading, and where
+     focus lands when the screen changes under it. Not a control, so no ring. */
+  .topbar h1{ margin:0; }
+  h1[tabindex="-1"]:focus{ outline:none; }
 
   /* ---- badges: the status's own word, in its text colour, as a pill ---- */
   .badge{
@@ -234,7 +238,7 @@
   .pin-scrim .modal{ max-width:420px; animation:pinIn var(--duration-slow) var(--easing-out); }
   @keyframes pinIn{ from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;} }
   .pin-label{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:var(--space-3); }
-  .pin-show{ min-height:auto; padding:0; background:none; border:0; color:var(--color-text-secondary); font:var(--eyebrow-font); letter-spacing:var(--letter-spacing-wide); text-transform:uppercase; cursor:pointer; }
+  .pin-show{ min-height:var(--target-min); margin:calc(var(--space-3) * -1) 0; padding:0; background:none; border:0; color:var(--color-text-secondary); font:var(--eyebrow-font); letter-spacing:var(--letter-spacing-wide); text-transform:uppercase; cursor:pointer; }
   .pin-show:hover{ color:var(--color-text-primary); }
   .pin-show:focus-visible{ outline:none; box-shadow:var(--shadow-focus); border-radius:var(--radius-sm); }
   /* Masked as dots without being password fields: Safari offers a strong password for a
@@ -245,7 +249,8 @@
   .pin-msg.is-match{ color:var(--color-status-success-text); }
   @media (max-width:767px){
     .pin-scrim{ padding:var(--space-6); align-items:flex-start; padding-top:max(var(--space-8), env(safe-area-inset-top, 0px)); }
-    .pin-show{ padding:var(--space-3) 0; }
+    /* 44px to a thumb (Z1), grown into the label row's space so the fields don't move. */
+    .pin-show{ min-height:var(--touch-min); min-width:var(--touch-min); padding:0 var(--space-3); margin:calc((var(--space-5) + var(--space-1)) * -1) calc(var(--space-3) * -1); }
   }
   .toast{
     position:fixed; top:var(--space-6); left:50%; transform:translateX(-50%); z-index:60;
@@ -334,6 +339,12 @@
   @media (prefers-reduced-motion:reduce){
     *, *::before, *::after{ animation:none !important; transition:none !important; }
   }
+
+  /* Z1: a back link is a thumb's target on a phone too. 44px tall, the text centred in it. */
+  @media (max-width:767px){
+    .back-link{ display:inline-flex; align-items:center; min-height:var(--touch-min); }
+    .topbar .back-link.mb-2{ margin-bottom:0; }
+  }
 </style>
 </head>
 <body>
@@ -341,6 +352,9 @@
 <div id="app"></div>
 <div id="preview-bar" class="preview-bar" role="region" aria-label="Preview" hidden></div>
 <div id="pin-host"></div>
+<!-- Z1: the one live region. It is in the page from the start, so a message written to
+     it is read out; a role="status" element inserted already holding its text often isn't. -->
+<div id="sr-live" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
 <script>
 /* =========================================================
@@ -962,7 +976,12 @@ function askForPin(on){
   const host = document.getElementById('pin-host');
   const behind = [document.getElementById('app'), document.getElementById('preview-bar')];
   behind.forEach(el => { if(el) el.inert = on; });
-  if(!on){ host.innerHTML = ''; return; }
+  if(!on){
+    host.innerHTML = '';
+    // Focus was in the dialog that just went: start the page from its title (Z1).
+    if(document.activeElement === document.body) landHeading();
+    return;
+  }
   host.innerHTML = renderPinDialog();
   bindPinDialog();
 }
@@ -1061,10 +1080,16 @@ async function savePin(){
 /* Keys while it's up: Tab stays inside it, and nothing reaches the page behind. */
 function pinKeys(e){
   if(e.key !== 'Tab') return;
-  const items = [...document.querySelectorAll('#pin-host button, #pin-host input')].filter(el => !el.disabled);
+  trapTab(e, document.getElementById('pin-host'));
+}
+/* Tab and Shift+Tab wrap inside box; from outside it, Tab goes to its first control. */
+function trapTab(e, box){
+  const items = [...box.querySelectorAll('a[href], button, input, textarea, select, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && el.getClientRects().length);
   if(!items.length) return;
   const first = items[0], last = items[items.length - 1];
-  if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+  if(!box.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
   else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
 }
 
@@ -1250,7 +1275,7 @@ function renderDashboard(){
       <div class="wrap spread">
         <div class="min-0">
           <div class="meta mb-2">CLIENT PORTAL</div>
-          <div class="display title-lg">${escapeHtml((state.client && state.client.businessName) || 'Your projects')}</div>
+          <h1 class="display title-lg">${escapeHtml((state.client && state.client.businessName) || 'Your projects')}</h1>
         </div>
         <button id="client-logout" class="btn btn-quiet" style="flex:0 0 auto">Sign out</button>
       </div>
@@ -1290,7 +1315,9 @@ function renderClientChrome(inner){
             ? `<a href="${projectHash(p.id)}" class="link back-link mb-2">← ${escapeHtml(p.name || 'Project')}</a>`
             : `<a href="#/" class="link back-link mb-2">← All projects</a>`}
           ${!onAsset && p.upid ? `<div class="meta mb-2">${escapeHtml(p.upid)}</div>` : ''}
-          <div class="display title-lg">${escapeHtml(p.name)}</div>
+          ${state.clientScreen === 'final'
+            ? `<div class="display title-lg">${escapeHtml(p.name)}</div>`
+            : `<h1 class="display title-lg">${escapeHtml(p.name)}</h1>`}
           ${p.status ? `<span class="badge badge-project mt-3">${escapeHtml(p.status)}</span>` : ''}
         </div>
         <button id="client-logout" class="btn btn-quiet" style="flex:0 0 auto">Sign out</button>
@@ -1489,7 +1516,9 @@ async function claimPaid(){
     await api('/hub/projects/' + encodeURIComponent(p.id) + '/paid', { method:'POST', body:{} });
     delete state.cache[p.id];
     state.claiming = false;
-    route();
+    await route();
+    // The block it becomes is new markup, which a screen reader may not read out (Z1).
+    announce('Thanks, we’re confirming your payment.');
   } catch(e){
     setState({ claiming:false });
     if(e.status === 401) return failedRead(e);
@@ -1753,7 +1782,7 @@ function renderVideoCanvas(a){
   // Full screen is still the player's own button.
   return `
     <div class="player">
-      <video id="asset-video" controls playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false" preload="metadata"${a.poster ? ` poster="${escapeAttr(a.poster)}"` : ''} data-src="${escapeAttr(a.reviewLink)}"></video>
+      <video id="asset-video" aria-label="${escapeAttr(a.title || 'Video')}" controls playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false" preload="metadata"${a.poster ? ` poster="${escapeAttr(a.poster)}"` : ''} data-src="${escapeAttr(a.reviewLink)}"></video>
     </div>
     <div id="pause-pill" class="timestamp-pill" ${state.pausedAt ? '' : 'style="display:none"'}>${icon('clock', 12)}<span id="pause-pill-time">${escapeHtml(state.pausedAt || '')}</span></div>
   `;
@@ -1882,7 +1911,7 @@ function renderPhotoCanvas(a){
     return `
     <button data-photo="${i}" title="${escapeAttr(ph.name)}" class="photo-tile ${n ? 'has-notes' : ''}">
       <img ${photoImg(ph, 'grid')} alt="${escapeAttr(ph.name)}" loading="lazy" oncontextmenu="return false">
-      ${n ? `<span class="photo-count">${icon('comment', 11)}${n}</span>` : ''}
+      ${n ? `<span class="photo-count">${icon('comment', 11)}${n}<span class="visually-hidden"> ${n === 1 ? 'note' : 'notes'}</span></span>` : ''}
     </button>`;
   }).join('');
   return `
@@ -2119,17 +2148,67 @@ async function retryVideo(assetId, btn){
 function escapeHtml(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function escapeAttr(s){ return escapeHtml(s); }
 function toast(msg){
-  // A DOM toast outside render(), so it survives re-renders.
+  // A DOM toast outside render(), so it survives re-renders. Read out through #sr-live,
+  // so the toast itself is hidden from screen readers (it would be read twice).
   const t = document.createElement('div');
   t.className = 'toast';
-  t.setAttribute('role', 'status');
+  t.setAttribute('aria-hidden', 'true');
   t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 3200);
+  announce(msg);
+}
+/* Says msg to a screen reader. Emptied first and written a beat later, so the same
+   words twice in a row are still read twice. */
+function announce(msg){
+  const live = document.getElementById('sr-live');
+  if(!live) return;
+  live.textContent = '';
+  setTimeout(() => { live.textContent = msg; }, 60);
 }
 
 /* ================= RENDER ROOT ================= */
+/* Every render replaces #app, so whatever had focus is gone and focus falls to <body>
+   (Z1). After it: a binding that placed focus wins; else state.focusId (where a closed
+   dialog's opener asked focus to go back to); else the same control again if the screen
+   is the same one; else the screen's <h1>, when the screen changed or focus was lost. */
+let lastScreen = null;
+function screenKey(){
+  return [state.phase, state.project && state.project.id, state.clientScreen, state.activeAssetId].join('|');
+}
+function focusLocator(el){
+  if(!el || el === document.body || !document.getElementById('app').contains(el)) return null;
+  if(el.id) return '#' + CSS.escape(el.id);
+  if(el.dataset.photo != null) return `[data-photo="${CSS.escape(el.dataset.photo)}"]`;
+  const href = el.getAttribute('href');
+  if(href) return `a[href="${CSS.escape(href)}"]`;
+  return '';
+}
+function landHeading(){
+  const h = document.querySelector('#app h1');
+  if(!h) return;
+  h.setAttribute('tabindex', '-1');
+  h.focus({ preventScroll:true });
+}
+function settleFocus(was){
+  const key = screenKey();
+  const moved = key !== lastScreen;
+  lastScreen = key;
+  const want = state.focusId;
+  state.focusId = null;
+  if(state.choosePin) return; // the PIN dialog holds focus
+  const now = document.activeElement;
+  if(now && now !== document.body) return;
+  const target = (want && document.getElementById(want)) || (!moved && was && document.querySelector('#app ' + was));
+  if(target && !target.disabled){ target.focus({ preventScroll:true }); return; }
+  if(moved || was != null) landHeading();
+}
 function render(){
+  const was = focusLocator(document.activeElement);
+  renderScreen();
+  settleFocus(was);
+}
+function renderScreen(){
   detachReviewSource(); // every branch below replaces the DOM, including any <video>
   const root = document.getElementById('app');
   if(state.phase === 'loading'){ root.innerHTML = renderLoading(); return; }
@@ -2274,10 +2353,10 @@ function bindClientAsset(){
     }
   };
   const cancelSend = document.getElementById('cancel-send');
-  if(cancelSend) cancelSend.onclick = () => setState({ sendModalAssetId:null, sendError:null });
+  if(cancelSend) cancelSend.onclick = () => setState({ sendModalAssetId:null, sendError:null, focusId:'send-notes' });
   if(confirmSend) confirmSend.focus();
   const cancelApprove = document.getElementById('cancel-approve');
-  if(cancelApprove) cancelApprove.onclick = () => setState({ approveModalAssetId:null, approveError:null });
+  if(cancelApprove) cancelApprove.onclick = () => setState({ approveModalAssetId:null, approveError:null, focusId:'approve-asset' });
   if(confirmApprove) confirmApprove.focus();
 
   bindAssetInteraction(a);
@@ -2399,8 +2478,13 @@ function bindPhotoLightbox(a){
 // Escape closes, arrows walk the library, but never while the client is typing a note.
 document.addEventListener('keydown', (e) => {
   if(state.choosePin){ pinKeys(e); return; } // the page behind the PIN dialog waits
-  if(state.approveModalAssetId && e.key === 'Escape' && !state.approving){ e.preventDefault(); setState({ approveModalAssetId:null, approveError:null }); return; }
-  if(state.sendModalAssetId && e.key === 'Escape' && !state.sending){ e.preventDefault(); setState({ sendModalAssetId:null, sendError:null }); return; }
+  if(state.approveModalAssetId && e.key === 'Escape' && !state.approving){ e.preventDefault(); setState({ approveModalAssetId:null, approveError:null, focusId:'approve-asset' }); return; }
+  if(state.sendModalAssetId && e.key === 'Escape' && !state.sending){ e.preventDefault(); setState({ sendModalAssetId:null, sendError:null, focusId:'send-notes' }); return; }
+  // An open dialog (approve, send, the photo lightbox) keeps Tab inside it (Z1).
+  if(e.key === 'Tab'){
+    const dialog = document.querySelector('#app [role="dialog"][aria-modal="true"]');
+    if(dialog){ trapTab(e, dialog); return; }
+  }
   if(state.lightboxIdx == null) return;
   const typing = e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT');
   if(e.key === 'Escape'){ e.preventDefault(); closeLightbox(); return; }

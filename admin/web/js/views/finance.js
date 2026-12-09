@@ -213,6 +213,9 @@ const FinanceView = (() => {
     syncRail();
     window.scrollTo(0, 0);
     mountChild(plainOpts(opts));
+    // As every screen: focus left behind on the screen before starts again at this
+    // one's title. A rail click keeps its focus on the rail (Z1).
+    LSCUtil.landFocus(root);
     return true;
   }
 
