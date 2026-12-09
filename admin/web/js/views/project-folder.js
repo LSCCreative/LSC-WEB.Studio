@@ -828,7 +828,7 @@ const ProjectFolder = (() => {
       agreementMarkup(project, today) +
       hubMarkup(today) +
       '<section class="panel" aria-labelledby="pf-approvals-h"><div class="panel-head"><h2 class="panel-title" id="pf-approvals-h">Approvals</h2></div>' +
-      '<div class="panel-body"><p class="pf-empty">No deliverable has been approved yet.</p></div></section>' +
+      '<div class="panel-body">' + ProjectDeliverables.approvalsMarkup(project.id, folder.deliverables) + '</div></section>' +
       '<section class="panel pf-activity-panel" aria-labelledby="pf-activity-h">' + activityMarkup(today) + '</section>'
     );
   }

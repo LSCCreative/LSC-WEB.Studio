@@ -371,3 +371,39 @@ test('the studio’s record renders every client-written field as text (S8)', as
   assert.match(html, /Draft\.mp4/);
   assert.match(html, /A Draft Cut’s approval: the Final still needs its own\./);
 });
+
+test('the Documents tab’s Approvals panel lists the project’s approval records, newest first (Z2)', async () => {
+  const j = await job();
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'js', 'views', 'project-deliverables.js'), 'utf8');
+  const PD = vm.runInNewContext(`${src}\nProjectDeliverables`, {
+    LSCUtil: { esc, today: () => TODAY }, ProjectCard: { dayMonth: () => '25 Nov' },
+  });
+  const panel = async () => {
+    const folder = await j.studio();
+    return PD.approvalsMarkup(folder.project.id, folder.deliverables);
+  };
+  // Nothing approved yet: the panel says so, and only then.
+  assert.match(await panel(), /No deliverable has been approved yet\./);
+
+  // A Draft Cut approved, then the Final: both records, the Final first, each under its item.
+  assert.equal((await j.approve(j.v1)).status, 201);
+  await j.stage('final');
+  const v2 = j.newest(await j.addVersion('Final.mp4')).id;
+  await j.publish(v2);
+  assert.equal((await j.approve(v2)).status, 201);
+  const html = await panel();
+  assert.doesNotMatch(html, /No deliverable has been approved yet/);
+  const finalAt = html.indexOf('v2 · Final · approved');
+  const draftAt = html.indexOf('v1 · Draft Cut · approved');
+  assert.ok(finalAt !== -1 && draftAt !== -1 && finalAt < draftAt, html);
+  assert.match(html, /Final\.mp4/);
+  assert.match(html, /A Draft Cut’s approval: the Final still needs its own\./);
+  const folder = await j.studio();
+  const link = `#/projects/${encodeURIComponent(folder.project.id)}/deliverables/${encodeURIComponent(j.film)}`;
+  assert.equal(html.split(`href="${link}"`).length - 1, 2, 'each record links to its item');
+
+  // The title is the studio's, but it is still text (S8).
+  db.prepare('UPDATE deliverables SET title = ? WHERE id = ?').run('<b>Film</b>', j.film);
+  assert.match(await panel(), /&lt;b&gt;Film&lt;\/b&gt;/);
+});
