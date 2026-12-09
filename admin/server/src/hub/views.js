@@ -161,20 +161,23 @@ function projectView(project, checklist, {
    downloads). `invoice` is one they were sent (invoiceCard), the one to pay; `via`
    says how: 'hnry' (pay from Hnry's email; no page of ours, no bank details here),
    'app' (its page, `invoice.url`, says how, or the copy emailed when it has none) or
-   'elsewhere' (below). Null when nothing is owed. */
+   'elsewhere' (below). `othersOwed`: how many other unpaid invoices the download gate
+   also waits on (an unsent deposit, say), so the block never says files follow the
+   one payment it names when they don't (Z2). Null when nothing is owed. */
 const PAYMENT_STATES = { send_invoice: 'on_its_way', payment_due: 'due', payment_claimed: 'claimed', downloads_locked: 'paused' };
 /* `elsewhere`: an unpaid invoice the portal can't show (an old job's legacy one, made
    outside the app) was sent to them, so it is due with no invoice to show and `via`
    'elsewhere': pay it as that invoice says. */
-function paymentView(badge, invoice, { elsewhere = false } = {}) {
+function paymentView(badge, invoice, { elsewhere = false, othersOwed = 0 } = {}) {
   let state = PAYMENT_STATES[badge];
   if (!state) return null;
   const owed = state === 'due' || state === 'claimed';
   // Scheduled reads as sent to the studio, but the client hasn't got it yet.
   if (owed && !invoice && !elsewhere) state = 'on_its_way';
-  if (state !== 'due' && state !== 'claimed') return { state, invoice: null, via: null };
-  if (!invoice) return { state, invoice: null, via: 'elsewhere' };
-  return { state, invoice: invoiceCard(invoice), via: invoice.inHnry ? 'hnry' : 'app' };
+  const others = Math.max(0, Number(othersOwed) || 0);
+  if (state !== 'due' && state !== 'claimed') return { state, invoice: null, via: null, othersOwed: others };
+  if (!invoice) return { state, invoice: null, via: 'elsewhere', othersOwed: others };
+  return { state, invoice: invoiceCard(invoice), via: invoice.inHnry ? 'hnry' : 'app', othersOwed: others };
 }
 
 /* Final delivery (F5; IA `#/p/<id>/final`), given only once the files are the

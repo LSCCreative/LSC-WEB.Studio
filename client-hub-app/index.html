@@ -1429,22 +1429,41 @@ function renderWaitingBlock(title, text, extra = ''){
     </section>`;
 }
 
+/* When the files follow (Z2): after the one payment the block names, unless the server
+   says another invoice is still unpaid too (an unsent deposit, say). Then it never
+   promises release on that one payment. */
+function releaseWords(pay, one){
+  return pay.othersOwed
+    ? 'Your files are released once every invoice for this project is paid. We’ll be in touch about anything else still to settle.'
+    : one;
+}
+
+/* What holds the files back, as the payment block says it, in words only: the locked
+   Final delivery screen names the same blocker the project page shows (Z2). */
+function paymentWaitWords(pay){
+  if(pay.state === 'on_its_way'){
+    return ['Approved. Your invoice is on its way', 'We’ll email it to you. ' + releaseWords(pay, 'Your files are released once it’s paid.')];
+  }
+  if(pay.state === 'paused') return ['Downloads are paused', 'Get in touch with the studio to carry on.'];
+  if(pay.state === 'claimed'){
+    return ['Thanks, we’re confirming your payment', pay.othersOwed
+      ? releaseWords(pay, '')
+      : 'Your files are released once the studio sees it arrive. You don’t need to do anything else.'];
+  }
+  const inv = pay.invoice || {};
+  return [inv.state === 'overdue' ? 'Payment overdue' : 'Payment due',
+    releaseWords(pay, `Your files are released once ${inv.number ? 'invoice ' + inv.number : 'your invoice'} is paid.`) + ' The project page has how to pay.'];
+}
+
 /* The payment block (F5; IA "Portal project" 2): first on the project page while the
    job waits on money. Due: the invoice's number, amount and due date, how to pay
    (from Hnry's email, or the invoice's page), and "I've paid", which tells the studio
    and unlocks nothing. Pressed, it says so on every visit after. */
 function renderPaymentBlock(p){
   const pay = p.payment;
-  if(pay.state === 'on_its_way'){
-    return renderWaitingBlock('Approved. Your invoice is on its way',
-      'We’ll email it to you. Your files are released once it’s paid.');
-  }
-  if(pay.state === 'paused'){
-    return renderWaitingBlock('Downloads are paused', 'Get in touch with the studio to carry on.');
-  }
-  if(pay.state === 'claimed'){
-    return renderWaitingBlock('Thanks, we’re confirming your payment',
-      'Your files are released once the studio sees it arrive. You don’t need to do anything else.');
+  if(pay.state === 'on_its_way' || pay.state === 'paused' || pay.state === 'claimed'){
+    const [title, text] = paymentWaitWords(pay);
+    return renderWaitingBlock(title, text);
   }
   const inv = pay.invoice || {};
   const overdue = inv.state === 'overdue';
@@ -1465,7 +1484,7 @@ function renderPaymentBlock(p){
         ${inv.dueOn ? `<div><dt>${overdue ? 'Was due' : 'Due'}</dt><dd>${escapeHtml(fmtDate(inv.dueOn))}</dd></div>` : ''}
       </dl>` : '<div class="mt-4"></div>'}
       <p class="text-sm" style="margin:0">${how}</p>
-      <p class="text-sm muted mt-3" style="margin-bottom:0">Your files are released once it’s paid.</p>
+      <p class="text-sm muted mt-3" style="margin-bottom:0">${escapeHtml(releaseWords(pay, 'Your files are released once it’s paid.'))}</p>
       <div class="pay-actions">
         ${pay.via !== 'hnry' && inv.url ? `<a href="${escapeAttr(inv.url)}" target="_blank" rel="noopener" class="btn btn-block">View the invoice<span class="visually-hidden"> (opens in a new tab)</span></a>` : ''}
         <button id="paid-claim" class="btn btn-primary btn-block"${state.claiming ? ' disabled' : ''}>${state.claiming ? 'Telling the studio…' : 'I’ve paid'}</button>
@@ -1481,7 +1500,11 @@ function renderFinal(){
   if(state.finalRefused === 'offline'){
     body = renderWaitingBlock('These files are offline', OFFLINE_WORDS);
   } else if(state.finalRefused === 'locked'){
-    body = renderWaitingBlock('Your files aren’t ready yet', 'They’re released once every item is approved and the invoice is paid. The project page shows what’s left.',
+    // Named from the project the page already holds (Z2): the payment it waits on, or
+    // the approvals still to give, never a general rule that may not be what's left.
+    const [title, text] = p.payment ? paymentWaitWords(p.payment)
+      : ['Your files aren’t ready yet', 'They’re released once every item is approved. The project page shows what’s left to review.'];
+    body = renderWaitingBlock(title, text,
       `<a href="${projectHash(p.id)}" class="btn mt-4">Back to the project</a>`);
   } else if(!state.final){
     body = `<div class="card pad"><p class="muted text-sm" style="margin:0">Getting your files…</p></div>`;

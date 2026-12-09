@@ -562,6 +562,10 @@
 .dlv-approval-rec dd { margin: 0; overflow-wrap: anywhere; }
 .dlv-approval-ua { font-family: var(--font-family-mono); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .dlv-approval .dlv-note { margin-top: var(--space-4); }
+/* The Documents tab's Approvals panel (Z2): each record under its item's title. */
+.dlv-approval-item { margin: 0 0 var(--space-3); font-weight: var(--font-weight-semibold); }
+.dlv-approval-item a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
+.dlv-approval-item a:hover { text-decoration-color: var(--color-accent-mark); }
 
 /* The portal invite line under the checklist (C6). */
 .dlv-invite {

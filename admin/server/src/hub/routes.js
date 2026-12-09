@@ -121,12 +121,14 @@ function createHubRouter(db, opts = {}) {
   // Loaded here, not with the module: billing's project code reads its settings as it loads.
   const { readProjectRows, localToday } = require('../routes/projects');
   const { readChecklist, ROUNDS_INCLUDED } = require('../delivery');
-  const { gateOf, clientSentence } = require('../download-gate');
+  const { gateOf, clientSentence, CLOSING_KINDS } = require('../download-gate');
   const { logActivity } = require('../routes/projects');
 
   const getClient = db.prepare('SELECT * FROM clients WHERE id = ?');
   /* The invoices a client has actually been sent (C3): sent or paid, of a kind with
      a page. Scheduled ones haven't gone yet; a void one was taken back. */
+  // What the gate counts as unpaid (download-gate.js paymentReason): every standing invoice.
+  const owingInvoices = db.prepare("SELECT id, kind FROM invoices WHERE project_id = ? AND status NOT IN ('paid', 'void')");
   const sentInvoices = db.prepare(`
     SELECT * FROM invoices WHERE project_id = ? AND status IN ('sent', 'paid') AND kind IN ('deposit', 'final', 'single')
      ORDER BY COALESCE(issued_at, created_at), created_at, id
@@ -474,6 +476,14 @@ function createHubRouter(db, opts = {}) {
     // The one to pay (F5): the job's closing invoice if it's unpaid, else any unpaid one.
     const unpaid = invoices.filter((i) => i.state !== 'paid');
     const payable = unpaid.find((i) => i.kind === 'final' || i.kind === 'single') || unpaid[0] || null;
+    // Every invoice the download gate still waits on besides the one the block names
+    // (Z2): the payable one; while on its way, the closing invoice not sent yet; paid
+    // "elsewhere", the old job's own. Sent or not, so an unsent deposit counts.
+    const elsewhere = Boolean(legacyOwed.get(project.id));
+    const named = (i) => (payable ? i.id === payable.id
+      : project.delivery.badge === 'send_invoice' ? CLOSING_KINDS.includes(i.kind)
+        : elsewhere && i.kind === 'legacy');
+    const othersOwed = owingInvoices.all(project.id).filter((i) => !named(i)).length;
     const signed = appUrl ? signedQuote.get(project.id) : null;
     // Offline, no version carries a link of any kind: the page says the files are offline.
     const offline = Boolean(filesOffline.get(project.id));
@@ -484,7 +494,7 @@ function createHubRouter(db, opts = {}) {
         reviewOf: (v) => (offline ? { type: 'offline' } : reviewOf(project.id, v, Boolean(req.portal.preview))),
         clientId: req.portal.client.id,
         invoices,
-        payment: paymentView(project.delivery.badge, payable, { elsewhere: Boolean(legacyOwed.get(project.id)) }),
+        payment: paymentView(project.delivery.badge, payable, { elsewhere, othersOwed }),
         finalReady: !offline && Boolean(finalOpen(project.id)),
         agreement: signed ? { url: `${appUrl}c/#e/${signed.public_token}`, signedOn: sydneyDay(signed.signed_at) } : null,
         hourlyRate: rateIn((signedAgreement.get(project.id) || {}).agreement_text),

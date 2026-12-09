@@ -1149,11 +1149,13 @@
     justify-content: center;
   }
   .pf-client a,
-  .dlv-row-title a {
+  .dlv-row-title a,
+  .dlv-approval-item a {
     position: relative;
   }
   .pf-client a::after,
-  .dlv-row-title a::after {
+  .dlv-row-title a::after,
+  .dlv-approval-item a::after {
     content: '';
     position: absolute;
     left: 0;

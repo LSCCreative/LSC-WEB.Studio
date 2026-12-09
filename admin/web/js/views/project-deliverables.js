@@ -1113,7 +1113,7 @@ const ProjectDeliverables = (() => {
 
   /* An approval's record (C5, S12): which file, when, and who from where. All of it
      goes through esc() (S8): the name, email and user agent came with the client. */
-  function approvalMarkup(item, v) {
+  function approvalMarkup(item, v, lead) {
     const a = v.approval;
     const newest = newestOf(item);
     // The stage is named just before, so the word needn't repeat it.
@@ -1122,7 +1122,7 @@ const ProjectDeliverables = (() => {
       : newest && newest.id !== v.id ? 'A newer version replaced this file, so the item isn’t approved any more.' : '';
     const stamp = new Date(a.approvedAt);
     const exact = isNaN(stamp) ? a.approvedAt : stamp.toLocaleString('en-AU', { timeZone: 'Australia/Sydney', dateStyle: 'medium', timeStyle: 'long' });
-    return '<div class="dlv-client-set dlv-approval"><p class="dlv-client-head">' + esc(head) + '</p>' +
+    return '<div class="dlv-client-set dlv-approval">' + (lead || '') + '<p class="dlv-client-head">' + esc(head) + '</p>' +
       '<dl class="dlv-approval-rec">' +
       '<dt>File</dt><dd>' + esc(a.fileName || 'v' + a.versionN) + '</dd>' +
       (a.kind === 'deemed' ? '' :
@@ -1131,6 +1131,23 @@ const ProjectDeliverables = (() => {
       (a.ip ? '<dt>From</dt><dd>' + esc(a.ip) + '</dd>' : '') +
       (a.userAgent ? '<dt>Device</dt><dd class="dlv-approval-ua">' + esc(a.userAgent) + '</dd>' : '') +
       '</dl>' + (standing ? '<p class="dlv-note">' + esc(standing) + '</p>' : '') + '</div>';
+  }
+
+  /* The Documents tab's Approvals panel (Z2): every approval on the project, newest
+     first, each under its item's title (a link to its page) with the same record the
+     item page shows. Empty when nothing has been approved. */
+  function approvalsMarkup(projectId, deliverables) {
+    const all = [];
+    (deliverables || []).forEach((item) => (item.versions || []).forEach((v) => {
+      if (v.approval) all.push({ item, v });
+    }));
+    if (!all.length) return '<p class="pf-empty">No deliverable has been approved yet.</p>';
+    // Newest first; the same moment falls back to the later version.
+    all.sort((x, y) => (y.v.approval.approvedAt > x.v.approval.approvedAt) - (y.v.approval.approvedAt < x.v.approval.approvedAt) ||
+      (y.v.n || 0) - (x.v.n || 0));
+    const path = (id) => '/projects/' + encodeURIComponent(projectId) + '/deliverables/' + encodeURIComponent(id);
+    return all.map(({ item, v }) => approvalMarkup(item, v,
+      '<p class="dlv-approval-item"><a href="#' + esc(path(item.id)) + '">' + esc(item.title || 'Untitled') + '</a></p>')).join('');
   }
 
   /* What the client sent: approvals (C5) and the sets of notes (C4), newest first, each
@@ -1404,5 +1421,6 @@ const ProjectDeliverables = (() => {
   }
 
   // clientSetsMarkup: for test-portal-feedback.js, which runs it as the browser does (S8).
-  return { draw, holdsInput, clientSetsMarkup };
+  // approvalsMarkup: the project page's Documents tab (and test-portal-approvals.js).
+  return { draw, holdsInput, clientSetsMarkup, approvalsMarkup };
 })();

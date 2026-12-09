@@ -147,7 +147,8 @@ test('the payment block: due through the app’s page, with the amount, number a
   const j = await job();
   const v = await j.view();
   assert.equal(v.status, 'Approved. Payment due');
-  assert.deepEqual(Object.keys(v.payment).sort(), ['invoice', 'state', 'via']);
+  assert.deepEqual(Object.keys(v.payment).sort(), ['invoice', 'othersOwed', 'state', 'via']);
+  assert.equal(v.payment.othersOwed, 0, 'the final is all that holds the files');
   assert.equal(v.payment.state, 'due');
   assert.equal(v.payment.via, 'app');
   assert.equal(v.payment.invoice.amount, 1650);
@@ -168,7 +169,7 @@ test('the payment block: in Hnry it says to pay from Hnry’s email and gives no
 
 test('the payment block: on its way until the final is sent; none when nothing is owed or payment isn’t required', async () => {
   const draft = await job({ invoices: [['deposit', 'paid'], ['final', 'draft']] });
-  assert.deepEqual((await draft.view()).payment, { state: 'on_its_way', invoice: null, via: null });
+  assert.deepEqual((await draft.view()).payment, { state: 'on_its_way', invoice: null, via: null, othersOwed: 0 });
   const scheduled = await job({ invoices: [['final', 'scheduled']] });
   assert.equal((await scheduled.view()).payment.state, 'on_its_way', 'scheduled hasn’t reached them');
   const off = await job({ paymentRequired: false });
@@ -242,8 +243,27 @@ test('the payment block: an invoice with no page of ours, and an old job’s inv
   assert.deepEqual([a.state, a.via, a.invoice.url], ['due', 'app', null], 'due, with no link: the page says to use the emailed copy');
   const legacy = await job({ invoices: [['legacy', 'sent']] });
   const b = (await legacy.view()).payment;
-  assert.deepEqual(b, { state: 'due', invoice: null, via: 'elsewhere' }, 'owed, though the portal can’t show it');
+  assert.deepEqual(b, { state: 'due', invoice: null, via: 'elsewhere', othersOwed: 0 }, 'owed, though the portal can’t show it');
   assert.equal((await legacy.claim()).status, 201, 'they can still say they’ve paid');
+});
+
+test('the payment block counts the other invoices the gate still waits on, sent or not (Z2)', async () => {
+  // An unsent deposit holds the files too: the block mustn't promise them on the final alone.
+  const j = await job({ invoices: [['deposit', 'draft'], ['final', 'sent']] });
+  let v = await j.view();
+  assert.deepEqual([v.payment.state, v.payment.invoice.number, v.payment.othersOwed], ['due', `INV-ST${serial}-final`, 1]);
+  assert.equal((await j.claim()).status, 201);
+  v = await j.view();
+  assert.deepEqual([v.payment.state, v.payment.othersOwed], ['claimed', 1], 'still counted once they say they’ve paid');
+  // The final paid, the deposit still not: the deposit is the one to pay, nothing else.
+  await j.pay(j.ids.final);
+  assert.equal((await j.final()).status, 403, 'the gate agrees: still locked');
+  // A paid or void one never counts; on its way, the unsent final is the one named.
+  const settled = await job({ invoices: [['deposit', 'paid'], ['final', 'sent']] });
+  assert.equal((await settled.view()).payment.othersOwed, 0);
+  const coming = await job({ invoices: [['deposit', 'sent'], ['final', 'draft']] });
+  const c = (await coming.view()).payment;
+  assert.deepEqual([c.state, c.othersOwed], ['on_its_way', 1], 'the sent, unpaid deposit is the other');
 });
 
 test('Final delivery: refused until paid, then each approved Final’s links and the day the email really went', async () => {
