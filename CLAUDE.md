@@ -70,6 +70,10 @@ Treat desktop and mobile as two distinct visual mediums. Never write blended
 CSS that compromises one device for the other. The law protects existing desktop
 styles in `css/main.css`. A new page with its own stylesheet (like `css/faq.css`)
 has no desktop styles to protect yet, so it may be written mobile-first.
+The effects layer (`css/effects.css`, the three.js work) also gates on input, not only
+width: a rule scoped to `body.is-touch` / `body.is-mouse` (set by `js/device-context.js`)
+may sit with its effect, since touch is not a width. Width-based phone/tablet
+overrides still go in its `max-width` blocks at the bottom.
 
 1. **Desktop Preservation Law (Immutable)** — baseline selectors stay reserved
    for the locked desktop experience (>992px). Never alter, refactor, or
