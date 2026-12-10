@@ -1,7 +1,7 @@
 # Publishes web/ to GitHub Pages on every push to main that touches it.
 #
 # One-time manual setup this workflow depends on (see
-# .design/nas-hosted-billing/DEPLOYMENT.md for the full write-up):
+# internal/admin/.design/DEPLOYMENT.md in the private lsc-internal-docs repo):
 #   1. Settings -> Pages -> Source: GitHub Actions.
 #   2. Settings -> Secrets and variables -> Actions -> New repository secret
 #      named LSC_API_BASE, set to the HTTPS URL of the NAS API (the
@@ -57,7 +57,7 @@ jobs:
           LSC_MAPS_ID: ${{ secrets.LSC_MAPS_ID }}
         run: |
           if [ -z "$LSC_API_BASE" ]; then
-            echo "::error::LSC_API_BASE repository secret is not set. See .design/nas-hosted-billing/DEPLOYMENT.md."
+            echo "::error::LSC_API_BASE repository secret is not set. See internal/admin/.design/DEPLOYMENT.md (private lsc-internal-docs repo)."
             exit 1
           fi
           if [ -z "$LSC_MAPS_KEY" ]; then
