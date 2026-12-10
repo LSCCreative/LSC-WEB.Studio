@@ -409,6 +409,7 @@ body.dark-theme {
 
             --lsc-white:     #F0EDE8;
             --lsc-terra:     #C0603C;   /* primary CTA only · max 15% of screen */
+            --lsc-terra-ink: #A75434;   /* terra for small text on light sections: 4.9:1 on off-white (AA) */
             --lsc-terra-lt:  #E8A08A;
             --lsc-terra-dk:  #8C4832;
             --lsc-terra-tint:#F7E8E2;
@@ -1179,7 +1180,7 @@ body.is-mouse .accordion-trigger:hover .trigger-title { color: var(--lsc-terra);
             font-size: 10px;
             letter-spacing: 0.22em;
             text-transform: uppercase;
-            color: var(--lsc-terra);
+            color: var(--lsc-terra-ink);
             display: block;
             margin-bottom: 16px;
 }
@@ -2537,7 +2538,7 @@ body.works-hovered .hud-corner {
             font-family: "CS-Felice-Mono", monospace;
             font-size: 9px;
             letter-spacing: 0.32em;
-            color: var(--lsc-terra);
+            color: var(--lsc-terra-ink);
             display: block;
 }
 
@@ -3301,5 +3302,67 @@ body.works-hovered .hud-corner {
     }
     /* Process turns dark on phones — swap to the dark tint of the same grid */
     .lsc-process-section { background-image: var(--lsc-grid-dark) !important;
+    }
+}
+
+/* ── Design review fixes (2026-12-10) ─────────────────────────────────────
+   New selectors only: the desktop rules above stay as they are.
+   Enquire button: #F0EDE8 on --lsc-terra was 3.61:1. On --lsc-terra-ink it is
+   4.54:1 (AA). Hover / tap still deepen to --lsc-terra-dk. */
+.contact-cta-btn.massive-btn {
+            background-color: var(--lsc-terra-ink);
+            border-color: var(--lsc-terra-ink);
+}
+
+/* Both contact CTAs set outline: none with nothing in its place, so a
+   keyboard user could not see which one had focus. */
+.contact-cta-btn:focus-visible {
+            outline: 2px solid var(--lsc-white);
+            outline-offset: 4px;
+}
+
+/* Process cards at rest, on the white section: the {01} labels were 1.85:1
+   and the titles 3.03:1 against the glass. A darker glass and brighter labels
+   lift both; hover and the active card stay darker still. */
+@media (min-width: 769px) {
+    .process-card {
+                background: rgba(10, 10, 16, 0.56);
+    }
+    .process-card .trigger-number {
+                color: rgba(240, 237, 232, 0.85);
+    }
+    .process-card .capability-icon {
+                color: rgba(240, 237, 232, 0.7);
+    }
+}
+
+@media (max-width: 992px) {
+    /* The centred SCROLL hint sat on "Creative." of the hero title at every
+       width up to 992px (at 1000px they just touch). */
+    .hero-scroll-hint { display: none !important;
+    }
+}
+
+@media (max-width: 768px) {
+    /* The phone logo is a dark mark. Over the dark sections it shows light;
+       over Services (white) it shows as drawn, and the menu bars go dark.
+       js/main.js §12 sets html.lsc-header-on-light. The open menu is a small
+       panel below the toggle, so the close X stays dark over white too. */
+    .nav-logo-mobile {
+                filter: invert(1) brightness(0.94);
+                transition: filter 0.3s ease;
+    }
+    html.lsc-header-on-light .nav-logo-mobile {
+                filter: none;
+    }
+    /* The toggle's own blend + invert left the bars near-white on white. */
+    html.lsc-header-on-light .mobile-menu-toggle {
+                mix-blend-mode: normal;
+                filter: none;
+    }
+    html.lsc-header-on-light .hamburger-bar {
+                background: #141414;
+                mix-blend-mode: normal;
+                filter: none;
     }
 }

@@ -136,7 +136,36 @@
         if (done) return; done = true;
         clearInterval(creep);
         if (bar) bar.style.width = '100%';
-        setTimeout(function () { mask.classList.add('is-loaded'); }, 320);
+        setTimeout(exit, 320);
+    }
+    /* Exit: the final C burns away into the hero (js/three/loader.js ->
+       burn-wipe.js). It never waits: if the burn isn't ready (still loading,
+       no WebGL, ?fx=off, reduced motion), this is the plain fade as before. */
+    function exit() {
+        var fx = window.lscFx && window.lscFx.wipe;
+        var burnt = false;
+        var burning = fx && fx.burnAway && fx.burnAway(mask, stage, function () {
+            burnt = true;
+            mask.classList.add('fx-burnt', 'is-loaded');   /* already burnt through: no fade */
+        });
+        if (!burning) { mask.classList.add('is-loaded'); return; }
+        /* Backup: if the burn hasn't ended a second after it should have (its
+           frames stopped), end it now. A hidden tab pauses the burn's frames,
+           so the wait only counts while the page is visible. */
+        var v = getComputedStyle(document.documentElement).getPropertyValue('--fx-dur-wipe-intro').trim();
+        var dur = (/ms$/.test(v) ? parseFloat(v) : parseFloat(v) * 1000) || 900;
+        var shownAt = performance.now();
+        function onShow() { if (!document.hidden) shownAt = performance.now(); }
+        document.addEventListener('visibilitychange', onShow);
+        (function backup() {
+            setTimeout(function () {
+                if (burnt) { document.removeEventListener('visibilitychange', onShow); return; }
+                if (document.hidden || performance.now() - shownAt < dur + 1000) { backup(); return; }
+                document.removeEventListener('visibilitychange', onShow);
+                if (fx.abort) fx.abort();                  /* calls the callback above */
+                if (!burnt) mask.classList.add('fx-burnt', 'is-loaded');
+            }, dur + 1000);
+        })();
     }
     function maybeDismiss() { if (loaded && seqDone) dismiss(); }
 
@@ -180,6 +209,13 @@
         focusMeter.style.transform = 'translate(' + meterX + 'px,' + meterY + 'px) translate(-50%,-50%)';
         requestAnimationFrame(animate);
     })();
+
+    // Read-only view of the meter's eased point (viewport px), for the hero
+    // lens (js/three/hero-lens.js) to follow. Nothing outside writes to it.
+    window.lscFocus = Object.freeze({
+        get x() { return meterX; },
+        get y() { return meterY; }
+    });
 })();
 
 /* ── 3. NAVBAR STATE + ENTRANCE REVEALS + SMOOTH ANCHORS ── */
@@ -308,15 +344,27 @@
     var closeBtn    = document.getElementById('videoModalCloseBtn');
     if (!videoModal || !videoPlayer) return;
     var hlsInstance = null;
-    function openVideoModal(slug, projectTitle) {
+    var openedFrom = null;      /* the tile the film was opened from */
+    /* Burn wipe (js/three/loader.js -> js/three/burn-wipe.js): it only paints
+       over the modal as it opens and closes; this section still owns the
+       modal's classes, content and focus. Absent or unable to run (no WebGL,
+       reduced motion, not loaded yet), the modal opens and closes as before. */
+    function fxWipe() { return window.lscFx && window.lscFx.wipe; }
+    function openVideoModal(slug, projectTitle, tile) {
+        /* Already open (the page is clickable outside the burn while it opens):
+           a second film would leave the first stream running. */
+        if (videoModal.classList.contains('is-active')) return;
         hlsInstance = loadHlsVideo(videoPlayer, slug, null);
         var playPromise = videoPlayer.play();
         if (playPromise && playPromise.catch) playPromise.catch(function () {});
         if (videoTitle) videoTitle.textContent = projectTitle;
+        openedFrom = tile || null;
+        document.body.style.overflow = 'hidden';    /* before the wipe measures the tile */
+        if (fxWipe()) fxWipe().open(videoModal, openedFrom);
         videoModal.classList.add('is-active');
-        document.body.style.overflow = 'hidden';
     }
     function closeVideoModal() {
+        if (fxWipe()) fxWipe().close(videoModal, openedFrom);
         videoModal.classList.remove('is-active');
         videoPlayer.pause();                        /* kill stream + audio instantly */
         if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
@@ -324,12 +372,16 @@
         videoPlayer.load();
         document.body.style.overflow = '';
     }
+    function warmWipe() { if (fxWipe()) fxWipe().warm(); }
     document.querySelectorAll('.playable-tile').forEach(function (tile) {
+        tile.addEventListener('pointerenter', warmWipe);
+        tile.addEventListener('pointerdown', warmWipe);
+        tile.addEventListener('focus', warmWipe);
         tile.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopPropagation();
             var slug = tile.getAttribute('data-video-slug');
-            if (slug) openVideoModal(slug, tile.getAttribute('data-project-title') || 'Project Film');
+            if (slug) openVideoModal(slug, tile.getAttribute('data-project-title') || 'Project Film', tile);
         });
     });
     if (closeBtn) closeBtn.addEventListener('click', closeVideoModal);
@@ -543,7 +595,18 @@
         video.removeAttribute('src');
         video.load();
     }
-    whenHlsReady(function () { hlsInstance = loadHlsVideo(video, 'hero', onError); });
+    whenHlsReady(function () {
+        // The hero lens (js/three/hero-lens.js) needs a picture WebGL may read.
+        // hls.js plays from a blob: URL, which always is; only native HLS
+        // (older Safari/iOS) needs crossorigin, and only where the lens can run
+        // (wider than 768px). Phones play without it, so the reel never
+        // depends on the media host's CORS headers there.
+        var nativeHls = !(typeof Hls !== 'undefined' && Hls.isSupported());
+        if (nativeHls && !window.matchMedia('(max-width: 768px)').matches) {
+            video.crossOrigin = 'anonymous';
+        }
+        hlsInstance = loadHlsVideo(video, 'hero', onError);
+    });
 })();
 
 /* ── 11. Cinematic video strip — hls.js-driven native <video> (replaces Bunny iframe) ── */
@@ -559,4 +622,16 @@
         video.load();
     }
     whenHlsReady(function () { hlsInstance = loadHlsVideo(video, 'cinematic-strip', onError); });
+})();
+
+/* ── 12. Header over a white section (phones) ──
+   Services is the only white section at phone width (Process turns dark there).
+   While it is under the header band (top 8% of the viewport), html gets
+   lsc-header-on-light, which css/main.css uses to show the dark logo and menu bars. */
+(function () {
+    var light = document.getElementById('services');
+    if (!light || !('IntersectionObserver' in window)) return;
+    new IntersectionObserver(function (entries) {
+        document.documentElement.classList.toggle('lsc-header-on-light', entries[0].isIntersecting);
+    }, { rootMargin: '0px 0px -92% 0px' }).observe(light);
 })();

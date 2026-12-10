@@ -1,0 +1,445 @@
+/* ==========================================================================
+   LSC Creative: motion and effect tokens (three.js enhancements)
+   --------------------------------------------------------------------------
+   Philosophy: cinematic optics. Anamorphic glass, edge fringing, 35mm grain,
+   projector burn. Restrained: felt more than noticed.
+
+   Extends css/main.css; it does not replace anything there. Colours, type and
+   spacing stay in main.css. This file only adds motion and effect values, plus
+   (later) the selectors for the new effect layers.
+
+   "Light / dark" here means the SECTION SURFACE, not a site theme: the site has
+   fixed dark sections (hero, works, contact) and white ones (services, process).
+   Mark a white section with data-fx-surface="light"; dark is the default.
+
+   WebGL code reads the shared values below through js/three/tokens.js, so each
+   value lives in one place.
+   ========================================================================== */
+
+:root {
+  /* --- Accent ------------------------------------------------------------ */
+  --fx-rust:            #B85444;              /* burn edge, rim light, ring glow */
+  --fx-rust-hot:        #E07A5F;              /* inner core of the burn edge     */
+  --fx-ember:           #2A0F0A;              /* char just behind the burn edge  */
+
+  /* --- Easing (same curves as main.css, named for effects) --------------- */
+  --fx-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);     /* = --transition-smooth  */
+  --fx-ease-cinematic:  cubic-bezier(0.22, 1, 0.36, 1);    /* = --trans-cinematic     */
+  --fx-ease-interactive:cubic-bezier(0.25, 1, 0.5, 1);     /* = --trans-interactive   */
+  --fx-ease-burn:       cubic-bezier(0.65, 0, 0.35, 1);    /* symmetric in-out for the wipe */
+
+  /* --- Durations --------------------------------------------------------- */
+  --fx-dur-hover:       300ms;   /* ring glow, rim light, ripple fade-in        */
+  --fx-dur-settle:      600ms;   /* ripple calms, lens strength eases to zero   */
+  --fx-dur-wipe:        700ms;   /* burn wipe, modal open/close                 */
+  --fx-dur-wipe-intro:  900ms;   /* burn wipe, preloader exit                   */
+  --fx-dur-fade:        300ms;   /* reduced-motion replacement for the wipe     */
+  --fx-dur-pose:        500ms;   /* reduced-motion crossfade between lens poses */
+  --fx-dur-orbit:       20s;     /* one full contact-lens turn                  */
+
+  /* --- Grain (CSS overlay, site-wide) ----------------------------------- */
+  --fx-grain-opacity:   0.045;   /* dark surfaces                               */
+  --fx-grain-opacity-touch: 0.03; /* touch: plain blend, so a little less       */
+  --fx-grain-size:      180px;   /* noise tile                                  */
+  --fx-grain-fps:       12;      /* animated steps per second (desktop only)    */
+  --fx-grain-blend:     overlay;
+
+  /* --- Lens sizes -------------------------------------------------------- */
+  --fx-contact-lens:    216px;   /* the model fills ~2/3 of the box (it fits every angle of the turn), so 216 reads as the brief's ~180 (design review) */
+
+  /* --- Layers (slot between main.css's existing z-index values) ---------
+     modals 9000/9100, camera HUD 9990, preloader 9999                     */
+  --fx-z-canvas:        1;       /* in-section WebGL canvases, under content    */
+  --fx-z-wipe-modal:    9150;    /* above modal panels                          */
+  --fx-z-grain:         9995;    /* above modals + HUD, below the preloader     */
+  --fx-z-wipe-intro:    10000;   /* above the preloader for its exit            */
+}
+
+/* White sections: lighter grain, multiply so it reads as grain not dust. */
+[data-fx-surface="light"] {
+  --fx-grain-opacity:   0.025;
+  --fx-grain-opacity-touch: 0.02;
+  --fx-grain-blend:     multiply;
+}
+
+/* Reduced motion: everything effect-driven becomes a short fade or a still. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fx-dur-wipe:        var(--fx-dur-fade);
+    --fx-dur-wipe-intro:  var(--fx-dur-fade);
+    --fx-grain-fps:       0;     /* static grain */
+  }
+}
+
+/* ==========================================================================
+   Film grain (F1): site-wide, fixed, never interactive, not WebGL.
+   --------------------------------------------------------------------------
+   One overlay above the page (below the preloader). Its strength follows the
+   section under the middle of the viewport: js/three/grain.js copies
+   data-fx-surface="light" onto it over Services / Process, and the
+   [data-fx-surface="light"] token block above does the rest. Without that
+   script it stays at the dark strength.
+
+   Animated (steps, --fx-grain-fps a second) only with a mouse and without
+   reduced motion; static on touch, on phones, under reduced motion and once
+   the render governor has stepped quality down (html.fx-quality-low).
+   Only while animated is the inner layer oversized and moved with transform
+   (a frame is then a composite, not a repaint); static, it is one viewport.
+   Touch drops the blend mode: blending the whole page every frame costs
+   more than a plain low-opacity layer, and on touch the difference is not seen.
+   ========================================================================== */
+
+.film-grain {
+  position: fixed;
+  inset: 0;
+  z-index: var(--fx-z-grain);
+  pointer-events: none;
+  overflow: hidden;
+  opacity: var(--fx-grain-opacity);
+  mix-blend-mode: var(--fx-grain-blend);
+  transition: opacity var(--fx-dur-hover) var(--fx-ease-out);
+}
+
+.film-grain__layer {
+  position: absolute;
+  inset: 0;
+  /* fractalNoise, greyscale, contrast pushed so a low opacity still reads */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: var(--fx-grain-size) var(--fx-grain-size);
+}
+
+body.is-touch .film-grain {
+  mix-blend-mode: normal;
+  opacity: var(--fx-grain-opacity-touch);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body.is-mouse .film-grain__layer {
+    inset: -50%;
+    will-change: transform;
+    /* 10 poses, each held one grain frame */
+    animation: fx-grain calc(10s / var(--fx-grain-fps)) steps(1, end) infinite;
+  }
+}
+
+/* The governor stepped quality down: the grain stops moving too. */
+html.fx-quality-low .film-grain__layer {
+  inset: 0 !important;
+  will-change: auto !important;
+  animation: none !important;
+}
+
+/* ==========================================================================
+   Hero lens (C1): canvas over the showreel, under the title. Hidden unless
+   the lens has strength (js/three/hero-lens.js adds .is-live).
+   ========================================================================== */
+
+.fx-hero-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.fx-hero-canvas.is-live {
+  visibility: visible;
+}
+
+/* A WebGL scene that failed hides its canvas; the HTML under it stays. */
+.fx-failed .fx-canvas {
+  display: none !important;
+}
+
+@keyframes fx-grain {
+  0%   { transform: translate(0, 0); }
+  10%  { transform: translate(-7%, -11%); }
+  20%  { transform: translate(-16%, 4%); }
+  30%  { transform: translate(6%, -19%); }
+  40%  { transform: translate(-4%, 17%); }
+  50%  { transform: translate(-13%, 8%); }
+  60%  { transform: translate(14%, 0%); }
+  70%  { transform: translate(0%, 13%); }
+  80%  { transform: translate(3%, 21%); }
+  90%  { transform: translate(-9%, 9%); }
+  100% { transform: translate(0, 0); }
+}
+
+/* ==========================================================================
+   Process lens (C2): a band at the top of .process-right, above the title.
+   The panel becomes three rows: lens band, title/display text, timeline.
+   The text row keeps a minimum height so hovering a card (which swaps the
+   title for the longer display text) never changes the section's height.
+   Without WebGL, or if the scene fails, the band shows a still of the
+   exploded lens instead (P1: assets/three/lens-exploded.png, rendered from
+   this scene at the band's 320px maximum; a background image, so it is only
+   fetched then). `contain` scales it as the scene frames the lens: the
+   spread fills a fixed share of the band's width. The text row keeps its
+   minimum height, so hovering a card still never moves the band. Phones
+   (dark section, where the still's light-surface look would vanish) drop the
+   band instead. If js/three/loader.js never runs (no `fx-js` on <html>),
+   there is no band at all: today's panel.
+   ========================================================================== */
+
+:root {
+  --fx-process-lens-h:  clamp(240px, 21vw, 320px);
+  --fx-process-text-min: clamp(220px, calc(430px - 14vw), 320px);   /* longest card text, which wraps more on narrower panels */
+}
+
+.fx-lens-host {
+  grid-template-rows: auto minmax(var(--fx-process-text-min), auto) auto;
+}
+
+.fx-lens-host > .process-lens {
+  grid-area: 1 / 1;
+  position: relative;
+  height: var(--fx-process-lens-h);
+  margin-bottom: 8px;
+  z-index: var(--fx-z-canvas);
+  pointer-events: none;
+}
+
+.fx-lens-host > .process-header-panel,
+.fx-lens-host > .process-display-content {
+  grid-area: 2 / 1;
+  align-self: center;
+}
+
+.fx-lens-host > .process-timeline {
+  grid-area: 3 / 1;
+}
+
+.fx-process-canvas,
+.fx-process-snap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fx-process-snap {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.no-webgl .fx-lens-host > .process-lens,
+.fx-lens-host > .process-lens.fx-failed {
+  background: url("../assets/three/lens-exploded.png") center / contain no-repeat;
+}
+
+/* No loader, no band: the text row loses its minimum height, so the rows match today's. */
+html:not(.fx-js) .fx-lens-host > .process-lens {
+  display: none;
+}
+
+html:not(.fx-js) .fx-lens-host {
+  grid-template-rows: auto auto auto;
+}
+
+/* The lens's stage, as the timeline reads it: outlined in rust. A hovered
+   card's node (main.css .is-active) keeps its own filled look untouched. */
+.process-timeline-node.fx-stage-on:not(.is-active) {
+  border-color: var(--fx-rust);
+}
+
+.process-timeline-node.fx-stage-on:not(.is-active) .process-timeline-num {
+  color: var(--fx-rust);
+}
+
+/* ==========================================================================
+   Contact lens (C3): the assembled lens on the centre of the connector
+   hairline. The connector (main.css) is a 10px strip that clips; with the
+   lens in it, it lets the lens overflow above and below. The lens is never
+   wider than the connector, so it never runs over the headline or buttons.
+   The canvas fades in on its first frame (js/three/contact-lens.js adds
+   .is-live). Without WebGL, or if the scene fails, it shows a still of the
+   assembled lens instead (P1: rendered from this scene; a background image,
+   so it is only fetched then). WebP (11 KB) where image-set() with type() is
+   understood; elsewhere that declaration is dropped and the PNG (91 KB, full
+   colour: 256 colours speckle its bloom halo) is used.
+   ========================================================================== */
+
+/* .fx-lens-dock (set in index.html, not :has(), so older browsers get it too). */
+html.fx-js .contact-connector.fx-lens-dock {
+  position: relative;
+  overflow: visible;
+}
+
+.contact-lens {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(var(--fx-contact-lens), 100%);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  z-index: var(--fx-z-canvas);
+  pointer-events: none;
+}
+
+.fx-contact-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity var(--fx-dur-settle) var(--fx-ease-out);
+}
+
+.fx-contact-canvas.is-live {
+  opacity: 1;
+}
+
+html.no-webgl .contact-lens,
+.contact-lens.fx-failed {
+  background: url("../assets/three/lens-still.png") center / contain no-repeat;
+  background-image: image-set(url("../assets/three/lens-still.webp") type("image/webp"),
+                              url("../assets/three/lens-still.png") type("image/png"));
+}
+
+/* ==========================================================================
+   Burn wipe (I1): the video modal opens and closes through a film burn.
+   js/three/burn-wipe.js clips the overlay to a growing circle and paints the
+   burning front on one canvas above the modal. While it runs the overlay is
+   held opaque (.fx-wipe), so the burn alone decides what shows; .fx-wipe-snap
+   lets it go back to hidden with no fade once the reverse wipe has closed it.
+   Under reduced motion there is no wipe: the modal is a short fade instead.
+   Without WebGL (or with ?fx=off) none of this applies: today's modal.
+   ========================================================================== */
+
+.fx-wipe-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: var(--fx-z-wipe-modal);
+  pointer-events: none;
+}
+
+.fx-wipe-canvas[hidden] {
+  display: none;
+}
+
+.video-modal-overlay.fx-wipe {
+  opacity: 1;
+  transition: none;
+}
+
+.video-modal-overlay.fx-wipe-snap,
+.video-modal-overlay.fx-wipe-snap .video-modal-container {
+  transition: none;
+}
+
+/* Preloader exit (I2): the final "C" burns away into the hero. The burn's
+   canvas sits above the preloader, which gets a growing hole (an even-odd
+   clip-path, inline, so clicks reach the hero through it). Once burnt
+   through it is hidden at once (.fx-burnt): nothing is left to fade. When
+   the burn can't run, the preloader fades as before. */
+.fx-wipe-canvas.fx-wipe-intro {
+  z-index: var(--fx-z-wipe-intro);
+}
+
+.cinematic-loader-mask.fx-burnt {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not(.no-webgl) .video-modal-overlay {
+    transition-duration: var(--fx-dur-fade);
+  }
+
+  html:not(.no-webgl) .video-modal-container,
+  html:not(.no-webgl) .video-modal-overlay.is-active .video-modal-container {
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   Works ripple (I3): the hovered card's thumbnail ripples from the cursor.
+   js/three/works-ripple.js moves one canvas into the hovered card, after the
+   <img>; it draws that thumbnail, so it wears the thumbnail's looks from
+   css/main.css (`.works-card-thumb` at rest, `.works-card:hover ...` hovered:
+   keep the two in step). Like the thumbnail while §8's hover classes are on,
+   it switches look with :hover at once, with no transition: on leave both
+   are at rest before the canvas fades. It shows only on js/main.js §8's
+   hovered card and fades with §8's classes, at main.css's works hover fade.
+   Mouse only; never takes a click.
+   ========================================================================== */
+
+.fx-ripple-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  filter: brightness(0.65) saturate(0.75);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.works-card:hover .fx-ripple-canvas {
+  filter: brightness(0.35) saturate(0.5);
+  transform: scale(1.06);
+}
+
+body.is-mouse .works-grid.has-hover .works-card.is-hovered .fx-ripple-canvas.is-live {
+  opacity: 1;
+}
+
+/* ==========================================================================
+   Phone / tablet overrides go below, inside max-width blocks only.
+   ========================================================================== */
+
+@media (max-width: 992px) {
+  :root {
+    --fx-contact-lens:  150px;
+  }
+
+  /* Contact (P2): main.css hides the connector once the columns stack. With
+     the loader running it comes back as a band between the headline and the
+     buttons, as tall as the lens, so the lens (or its still) sits on the
+     hairline above the CTA. Without the loader it stays hidden: today's layout. */
+  html.fx-js .contact-connector.fx-lens-dock {
+    display: flex;
+    align-self: stretch;
+    flex-grow: 0;
+    margin: 0;
+    height: var(--fx-contact-lens);
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --fx-process-lens-h: clamp(200px, 58vw, 300px);
+    --fx-process-text-min: 0px;
+    --fx-contact-lens:  120px;
+    --fx-grain-fps:     0;       /* static grain on touch phones */
+  }
+
+  /* main.css forces the phone timeline colours with !important. */
+  .process-timeline-node.fx-stage-on:not(.is-active) {
+    border-color: var(--fx-rust) !important;
+  }
+
+  .process-timeline-node.fx-stage-on:not(.is-active) .process-timeline-num {
+    color: var(--fx-rust) !important;
+  }
+
+  /* No live lens on a phone: no still either (see the Process lens block). */
+  html.no-webgl .fx-lens-host > .process-lens,
+  .fx-lens-host > .process-lens.fx-failed {
+    display: none;
+  }
+
+  .film-grain__layer {
+    inset: 0 !important;         /* static on phones, mouse or not */
+    will-change: auto !important;
+    animation: none !important;
+  }
+}

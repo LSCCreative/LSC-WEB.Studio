@@ -4,7 +4,12 @@
 > `LSC-WEB.Studio`, on the way to becoming Scope & Sales, and it is what runs on the NAS as `lsc-admin`.
 > `LSCCreative/lsc-billing-app` is retired (its Pages workflow is disabled; kept only as the rollback).
 > Pushing `main` here deploys the marketing site, never this app: the admin deploys to the NAS
-> (`.design/DEPLOYMENT.md`). "Repo root" below means this `admin/` folder.
+> (`../internal/admin/.design/DEPLOYMENT.md`). "Repo root" below means this `admin/` folder.
+>
+> **The docs named here live in the private repo `LSCCreative/lsc-internal-docs`**, checked out at
+> `internal/` in the repo root (`../internal/` from here). This repo is public, so plans, runbooks and
+> hand-off notes never go in it. No `internal/` folder? Clone it:
+> `gh repo clone LSCCreative/lsc-internal-docs internal` from the repo root.
 
 Quoting/invoicing tool for LSC Creative: a Node/Express/SQLite server on the user's NAS (`server/`) that
 also serves the admin's pages (`web/`) and the Client Portal's API. **Live and fully built**; only the open work in the roadmap
@@ -12,21 +17,21 @@ remains.
 
 ## What to read
 
-1. **This file**, then [`.design/ROADMAP.md`](.design/ROADMAP.md): what is live, what is open, what
+1. **This file**, then [`../internal/admin/.design/ROADMAP.md`](../internal/admin/.design/ROADMAP.md): what is live, what is open, what
    waits on the user.
-2. [`.design/WORKING_NOTES.md`](.design/WORKING_NOTES.md): settled rules and traps. Skim before touching
+2. [`../internal/admin/.design/WORKING_NOTES.md`](../internal/admin/.design/WORKING_NOTES.md): settled rules and traps. Skim before touching
    money math, estimates, projects, public pages or the frontend.
-3. Only when relevant: [`.design/own-kit/`](.design/own-kit/TASKS.md) (the track being built next: brief +
-   tasks) and [`.design/estimate-accuracy/TASKS.md`](.design/estimate-accuracy/TASKS.md) (the other open
-   build work), [`.design/DEPLOYMENT.md`](.design/DEPLOYMENT.md) (only to deploy),
+3. Only when relevant: [`../internal/admin/.design/own-kit/`](../internal/admin/.design/own-kit/TASKS.md) (the track being built next: brief +
+   tasks) and [`../internal/admin/.design/estimate-accuracy/TASKS.md`](../internal/admin/.design/estimate-accuracy/TASKS.md) (the other open
+   build work), [`../internal/admin/.design/DEPLOYMENT.md`](../internal/admin/.design/DEPLOYMENT.md) (only to deploy),
    [`web/README.md`](web/README.md) (only when changing the frontend: file map and conventions).
 
-**Do NOT read `Project build archive/`** (and don't grep into it) unless there is a critical problem
+**Do NOT read `../internal/admin/Project build archive/`** (and don't grep into it) unless there is a critical problem
 or misunderstanding that the files above can't settle: for example a built feature behaves in a way
 you can't explain and its original design, decisions or build notes would. It holds the finished
 tracks' briefs, decisions, task lists, handovers, reviews, a per-track summary
 (`Project build summary archive.md`) and local screenshots. Nothing there is needed to keep building.
-Code comments that cite `.design/<track>/` point into that archive.
+Code comments that cite `.design/<track>/` point into that archive (or into `../internal/admin/.design/` for open tracks).
 
 ## Two codebases in this repo
 
@@ -70,15 +75,15 @@ If unsure, ask rather than defaulting to the cheapest.
 
 **Ask the user first.** Pushing `main` deploys Pages. Any server change that adds a boot-time route or
 migration deploys **NAS before Pages**. Fetch and diff `origin/main` before any copy or push. Steps in
-`.design/DEPLOYMENT.md`.
+`../internal/admin/.design/DEPLOYMENT.md`.
 
 ## Keeping the docs small
 
 When a task finishes: tick it, update `ROADMAP.md` (live state, open items, waiting-on-user), and add
 any new standing rule or trap to `WORKING_NOTES.md` in a line or two. Don't write per-task build logs;
 git history is the record. When a track is finished and live, move its folder into
-`Project build archive/tracks/` and add a short entry to `Project build summary archive.md`. Superseded
-docs are deleted, not kept in `.design/`.
+`../internal/admin/Project build archive/tracks/` and add a short entry to `Project build summary archive.md`. Superseded
+docs are deleted, not kept in `../internal/admin/.design/`. Commit doc changes in the `internal/` repo, not here.
 
 ## Credentials for agents
 

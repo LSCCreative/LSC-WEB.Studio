@@ -11,9 +11,23 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/effects.css">
+    <!-- three.js, pinned like hls.js. Only an address book: nothing is fetched
+         until js/three/loader.js imports it, when a scene is near. -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+    }
+    </script>
 
 </head>
 <body class="dark-theme">
+
+    <!-- Film grain: fixed overlay, never interactive (css/effects.css). -->
+    <div class="film-grain" aria-hidden="true"><div class="film-grain__layer"></div></div>
 
     <!-- VDB Signature Joint — goo filter (blur → alpha-threshold), defined
          once and referenced by any connected-spine component. -->
@@ -220,7 +234,10 @@
              HERO — FULL-BLEED CINEMATIC SHOWREEL
              ============================================================ -->
         <section class="hero-canvas" id="home">
-            <div class="hero-video-mask">
+            <!-- data-fx-scene: the hero lens (js/three/hero-lens.js) draws its canvas in here,
+                 over the video and under the title. crossorigin is set by js/main.js (section 10)
+                 only where the lens can run, so phones never depend on CORS to play the reel. -->
+            <div class="hero-video-mask" data-fx-scene="hero-lens">
                 <video
                     id="heroVideo"
                     autoplay
@@ -255,7 +272,7 @@
         <!-- ============================================================
              SERVICES — WHITE GRID, GLASSMORPHISM CARDS
              ============================================================ -->
-        <section class="svc-section" id="services" aria-label="Services">
+        <section class="svc-section" id="services" aria-label="Services" data-fx-surface="light">
 
             <!-- Uses the shared #lscJoint filter defined once near the top of <body>
                  (referenced by any connected-spine / gooey-joint component). -->
@@ -377,7 +394,8 @@
             </div>
 
             <!-- 2×2 Video Grid -->
-            <div class="works-grid">
+            <!-- data-fx-scene: hover ripple on the thumbnails (js/three/works-ripple.js) -->
+            <div class="works-grid" data-fx-scene="works-ripple">
 
                 <!-- 01 — Marine Vitalities -->
                 <button
@@ -517,7 +535,7 @@
         <!-- ============================================================
              PROCESS — KVS 3-COLUMN BRACKETED LAYOUT
              ============================================================ -->
-        <section class="lsc-process-section" id="process">
+        <section class="lsc-process-section" id="process" data-fx-surface="light">
             <div class="process-layout">
 
                 <!-- LEFT: Hover-activated process cards (no accordion) -->
@@ -593,7 +611,10 @@
                 </div>
 
                 <!-- RIGHT: Dark display panel -->
-                <div class="process-right proc-reveal">
+                <div class="process-right proc-reveal fx-lens-host">
+                    <!-- data-fx-scene: the cinema lens (js/three/process-lens.js) draws in this band,
+                         above the title. Collapses without WebGL (css/effects.css). -->
+                    <div class="process-lens" data-fx-scene="process-lens" aria-hidden="true"></div>
                     <div class="process-header-panel">
                         <span class="process-section-eyebrow">How We Work</span>
                         <h2 class="process-section-title">The Process.</h2>
@@ -657,10 +678,11 @@
                         </span><br>
                         Let's talk.</h2>
                     </div>
-                    <div class="contact-connector" aria-hidden="true">
+                    <div class="contact-connector fx-lens-dock" aria-hidden="true">
                         <svg width="100%" height="2" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <line x1="0" y1="1" x2="100%" y2="1" class="connector-line"/>
                         </svg>
+                        <div class="contact-lens" data-fx-scene="contact-lens"></div>
                     </div>
                     <div class="contact-right-column reveal" data-reveal-delay="120">
                         <button class="contact-cta-btn massive-btn" id="contactEnquiryBtn">
@@ -710,6 +732,8 @@
     <script src="js/media-config.js"></script>
     <script src="js/main.js" defer></script>
     <script src="js/scroll-animations.js" defer></script>
+    <script type="module" src="js/three/grain.js"></script>
+    <script type="module" src="js/three/loader.js"></script>
 
 </body>
 </html>
