@@ -11,7 +11,7 @@ const { readPricing, readSettings } = require('../ratecard');
 const { loadEstimate } = require('../estimate');
 const { readDays } = require('../days');
 const { docSettings } = require('../documents');
-const { quoteDates } = require('../public');
+const { quoteDates, ownerQuoteDays } = require('../public');
 const { todayOf } = require('./projects');
 
 function registerPdfRoutes(app, db) {
@@ -60,7 +60,8 @@ function registerPdfRoutes(app, db) {
     // The quote's issue and valid-until dates: the version the client has, or
     // today's for one not sent yet (public.js quoteDates, D103).
     const dates = quoteDates(db, loaded.id, today, docSettings(settings).validDays);
-    return sendPdf(res, next, buildEstimateHtml(estimate, readPricing(db), settings, dates), exportFilename(estimate));
+    const printed = ownerQuoteDays(db, loaded.id, estimate, dates, today);
+    return sendPdf(res, next, buildEstimateHtml(printed, readPricing(db), settings, dates), exportFilename(estimate));
   });
 
   // The owner's Cost Breakdown (D8, D13). Owner-only: it sits behind the

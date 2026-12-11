@@ -257,7 +257,8 @@
   const STAGE_OF_LABEL = { preproduction: 'preprod', production: 'prod', postproduction: 'post' };
   /* How much of a service the days book, summed by unit ("2 full days",
      "1 full day + 2 hours"), from each day item's quantity as the PDF words
-     it ("1 full day"). Never a price. A quantity it can't read is kept as is. */
+     it ("1 full day"). Never a price. A quantity it can't read is kept as is.
+     The unit words are pdf.js's UNIT_WORDS; test-quote-page.js holds them equal. */
   const UNIT_WORDS = {
     hour: ['hour', 'hours'], full: ['full day', 'full days'], half: ['half day', 'half days'],
     unit: ['unit', 'units'], day: ['day', 'days'],
@@ -300,19 +301,25 @@
       col.label = s.label || col.label;  // the rate card's own name, as sent
       col.items = s.items.filter((it) => it && it.name);
     });
+    /* Production lists each service once, the days' first, with how much
+       the job books of it: its days' amounts plus any off-day line of the
+       same name (sent since quote-stages carry a `qty`; older ones don't, and
+       then show the days' amount only). A day the client can no longer book
+       isn't part of the job any more. */
     const prod = cols[1];
-    const seen = new Set(prod.items.map((it) => String(it.name)));
-    const onDays = new Map();
-    // A day the client can no longer book isn't part of the job any more.
+    const amounts = new Map();
+    const add = (name, qty) => {
+      if (!name) return;
+      if (!amounts.has(name)) amounts.set(name, []);
+      amounts.get(name).push(qty);
+    };
     (e.days || []).filter((d) => d && !d.unavailable).forEach((d) => (d.items || []).forEach((it) => {
-      const name = String((it && it.name) || '');
-      if (!name || seen.has(name)) return;
-      if (!onDays.has(name)) onDays.set(name, []);
-      onDays.get(name).push(it.qty);
+      if (it) add(String(it.name || ''), it.qty);
     }));
-    const fromDays = [];
-    onDays.forEach((qtys, name) => fromDays.push({ name: name, tag: bookedAmount(qtys) }));
-    prod.items = fromDays.concat(prod.items);
+    prod.items.forEach((it) => add(String(it.name || ''), it.qty));
+    const listed = [];
+    amounts.forEach((qtys, name) => listed.push({ name: name, tag: bookedAmount(qtys) }));
+    prod.items = listed;
     /* A section frozen before stage ids that matched no stage (a heading
        renamed before it was sent, and a snapshot that couldn't say) may be
        one of the stages: then an empty stage can't honestly say "Not

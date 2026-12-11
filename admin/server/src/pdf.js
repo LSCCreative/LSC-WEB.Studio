@@ -211,6 +211,21 @@ function dayIdsOf(estimate) {
 const hasProposedDay = (estimate) => (estimate.days || []).some((d) => d && d.status === 'proposed');
 
 /**
+ * The production lines on no booked day, with how much each books (qty and
+ * unit), in the order serviceGroups lists them. Never a price.
+ */
+function prodOffDay(estimate, pricing) {
+  const prodSection = ((pricing && pricing.labourSections) || []).find((s) => s.id === 'prod');
+  const dayIds = dayIdsOf(estimate);
+  return ((estimate.activeRows && estimate.activeRows.prod) || [])
+    .filter((s) => s && (s.qty || 0) > 0 && !(s.dayId && dayIds.has(String(s.dayId))))
+    .map((line) => {
+      const def = lineDef(prodSection ? prodSection.rows : [], line, pricing);
+      return { name: line.name, qty: line.qty, unit: unitOfLine(line, def) };
+    });
+}
+
+/**
  * Each booked day with its production items at their stored client price
  * (`surchargedPrice`, which the server stamps on every save and which is what
  * the totals contain). Nothing is re-priced here. A line saved without one —
@@ -332,19 +347,20 @@ function stagesHtml(estimate, pricing) {
     return { id: st.id, label: (g && g.label) || labels[st.id] || (sec && sec.label) || st.label, items: g ? g.items.slice() : [] };
   });
   const rest = groups.filter((g) => !(g.kind === 'labour' && QUOTE_STAGES.some((st) => st.id === g.id)));
-  // The production days' items head the Production column, each name once,
-  // with how much the days book of it. A day no longer available isn't part
-  // of the job any more.
+  // Production lists each service once, the days' first, with how much the
+  // job books of it: its days' amounts plus any off-day line of the same
+  // name. A day no longer available isn't part of the job any more.
   const prod = cols[1];
-  const seen = new Set(prod.items.map((it) => String(it.name)));
-  const onDays = new Map();
-  daysWithItems(estimate, pricing).filter(({ day }) => !dayGone(day)).forEach(({ items }) => items.forEach((it) => {
-    const name = String(it.name || '');
-    if (!name || seen.has(name)) return;
-    if (!onDays.has(name)) onDays.set(name, []);
-    onDays.get(name).push(it);
-  }));
-  prod.items = [...onDays].map(([name, list]) => ({ name, tag: bookedAmount(list) })).concat(prod.items);
+  const amounts = new Map();
+  const add = (name, it) => {
+    if (!name) return;
+    if (!amounts.has(name)) amounts.set(name, []);
+    amounts.get(name).push(it);
+  };
+  daysWithItems(estimate, pricing).filter(({ day }) => !dayGone(day))
+    .forEach(({ items }) => items.forEach((it) => add(String(it.name || ''), it)));
+  prodOffDay(estimate, pricing).forEach((l) => add(String(l.name || ''), l));
+  prod.items = [...amounts].map(([name, list]) => ({ name, tag: bookedAmount(list) }));
 
   const datedDays = (estimate.days || []).filter((d) => d && d.id);
   const hasDays = datedDays.length > 0;
@@ -1261,6 +1277,8 @@ module.exports = {
   buildEstimateHtml,
   buildQuoteHtml,
   serviceGroups,
+  prodOffDay,
+  UNIT_WORDS,
   daysWithItems,
   qtyText,
   dayIdsOf,

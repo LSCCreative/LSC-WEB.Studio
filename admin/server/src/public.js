@@ -29,7 +29,7 @@ const { docSettings } = require('./documents');
 const { invoiceJson } = require('./invoices');
 const { staticMapFor, pinLabel } = require('./google');
 const {
-  serviceGroups, daysWithItems, qtyText, dayIdsOf, hasProposedDay, PROPOSED_DISCLAIMER,
+  serviceGroups, daysWithItems, prodOffDay, qtyText, dayIdsOf, hasProposedDay, PROPOSED_DISCLAIMER,
   buildAgreementHtml, renderPdfBuffer, invoiceTreatment, extraItems, acceptedEstimate,
 } = require('./pdf');
 
@@ -91,12 +91,20 @@ const unpricedDays = (days) => (Array.isArray(days) ? days : []).map((d) => Obje
 const STAGE_IDS = new Set(['preprod', 'prod', 'post']);
 
 function clientSections(estimate, pricing) {
+  // Production lines off any day carry how much they book ("2 hours"), so the
+  // page can add them to the same service's days. In serviceGroups' order.
+  const offDay = prodOffDay(estimate, pricing);
   return serviceGroups(estimate.activeRows || {}, (pricing && pricing.labourSections) || [], estimate.sectionLabels, dayIdsOf(estimate))
-    .map((g) => ({
-      label: str(g.label),
-      stage: g.kind === 'labour' && STAGE_IDS.has(g.id) ? g.id : '',
-      items: g.items.map((it) => ({ name: str(it.name), tag: str(it.tag) })),
-    }));
+    .map((g) => {
+      const withQty = g.kind === 'labour' && g.id === 'prod' && offDay.length === g.items.length;
+      return {
+        label: str(g.label),
+        stage: g.kind === 'labour' && STAGE_IDS.has(g.id) ? g.id : '',
+        items: g.items.map((it, i) => (withQty
+          ? { name: str(it.name), tag: str(it.tag), qty: qtyText(offDay[i].qty, offDay[i].unit) }
+          : { name: str(it.name), tag: str(it.tag) })),
+      };
+    });
 }
 
 /* What this quote calls each stage: the estimate's own snapshot of the
@@ -456,6 +464,39 @@ function versionDates(version) {
   return { issuedOn: str(view.issuedOn), validUntil: str(version.valid_until), version: version.n };
 }
 
+/**
+ * The days as the client's page shows them now (`live` is publicEstimate's
+ * reply for the link): accepted, every dated day is confirmed and the
+ * proposed-dates note goes; a proposed date another booking has taken is no
+ * longer available. A copy; with no `live`, the estimate as it is. Both the
+ * client's PDF and the owner's download of the sent version print through it,
+ * so the two agree.
+ */
+function clientDaysNow(estimate, live) {
+  if (!live) return estimate;
+  const out = { ...estimate };
+  const taken = new Set(live.unavailableDays || []);
+  out.days = (estimate.days || []).map((d) => {
+    if (!d) return d;
+    if (live.state === 'accepted') return d.date ? { ...d, status: 'confirmed' } : d;
+    return d.status === 'proposed' && d.date && taken.has(d.date) ? { ...d, unavailable: true } : d;
+  });
+  if (live.state === 'accepted') out.proposedNote = false;
+  return out;
+}
+
+/**
+ * The owner's download of a quote (routes/pdf.js): while it is the version the
+ * client has (`dates.version`, quoteDates), or the quote was accepted, its days
+ * print as the client's own download prints them, so a PDF attached by hand
+ * agrees with the link. Otherwise the estimate as it is.
+ */
+function ownerQuoteDays(db, estimateId, estimate, dates, today) {
+  const link = db.prepare('SELECT public_token FROM estimates WHERE id = ?').get(estimateId);
+  const live = link && link.public_token ? publicEstimate(db, link.public_token, today) : null;
+  return live && ((dates && dates.version) || live.state === 'accepted') ? clientDaysNow(estimate, live) : estimate;
+}
+
 /** The version a link's PDF prints: the frozen estimate, rate card and business. */
 function publicPdfSource(db, token, today) {
   const row = db.prepare('SELECT id FROM estimates WHERE public_token = ?').get(String(token));
@@ -465,20 +506,8 @@ function publicPdfSource(db, token, today) {
   if (!version) return null;
   const snap = JSON.parse(version.snapshot_json);
   // Printed as the quote it was sent as, whatever its retired doc type (D62).
-  const estimate = { ...snap.estimate, docType: 'estimate' };
-  // The days as the client's page shows them now: accepted, every dated day
-  // is confirmed and the proposed-dates note goes; a proposed date another
-  // booking has taken is no longer available. The page's own reply says which.
   const live = today ? publicEstimate(db, token, today) : null;
-  if (live) {
-    const taken = new Set(live.unavailableDays || []);
-    estimate.days = (estimate.days || []).map((d) => {
-      if (!d) return d;
-      if (live.state === 'accepted') return d.date ? { ...d, status: 'confirmed' } : d;
-      return d.status === 'proposed' && d.date && taken.has(d.date) ? { ...d, unavailable: true } : d;
-    });
-    if (live.state === 'accepted') estimate.proposedNote = false;
-  }
+  const estimate = clientDaysNow({ ...snap.estimate, docType: 'estimate' }, live);
   return {
     n: version.n,
     estimate,
@@ -872,7 +901,7 @@ function callSheetRowOfLink(db, token) {
 
 module.exports = {
   publicInvoice, publicInvoicePdfSource, invoiceOfLink, invoiceView, sydneyDay,
-  newToken, clientView, freezeVersion, liveVersion, changedSince, takenDays, versionsOf, publicEstimate, publicPdfSource, quoteDates, logOpened, OPENED_EVERY_MS,
+  newToken, clientView, freezeVersion, liveVersion, changedSince, takenDays, versionsOf, publicEstimate, publicPdfSource, clientDaysNow, ownerQuoteDays, quoteDates, logOpened, OPENED_EVERY_MS,
   signatureRow, signatureOfLink, signaturePdf,
   callSheetView, callSheetDays, buildCallSheet, setCallSheetLink, callSheetRowOfLink, hasDestination,
 };
