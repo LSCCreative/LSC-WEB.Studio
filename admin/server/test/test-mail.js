@@ -43,6 +43,9 @@ function stub(behaviour = {}) {
   return t;
 }
 
+/* What went to clients: a failed send also mails the studio an alert (to the reply-to). */
+const toClients = (t) => t.sent.filter((m) => m.to !== CFG.mailReplyTo);
+
 const iso = (ms) => new Date(ms).toISOString();
 const T0 = Date.parse('2026-10-05T09:00:00Z');
 
@@ -386,7 +389,7 @@ test('queue: with no key, a due send fails and says why; a bad address and a del
   await box2.runDue();
   assert.match(sends.getSend(db, b.id).error, /isn’t valid/);
   assert.match(sends.getSend(db, c.id).error, /deleted/);
-  assert.equal(t.sent.length, 0);
+  assert.equal(toClients(t).length, 0);
   // No client link, no email: an unsent estimate has none.
   db.prepare('UPDATE estimates SET public_token = NULL WHERE id = ?').run(p.eid);
   const d = sends.addSend(db, { docKind: 'estimate', docId: p.eid, versionId: p.vid, toEmail: 'a@b.co', scheduledFor: iso(T0) }, iso(T0));
@@ -407,10 +410,11 @@ test('queue: an invoice email makes its link the first time and keeps it; a void
   await box.runDue();
   const token = db.prepare("SELECT public_token FROM invoices WHERE id = 'inv_m1'").get().public_token;
   assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(t.sent.length, 1);
-  assert.equal(t.sent[0].to, 'priya@salt.example', 'blank recipient falls back to the client’s email');
-  assert.match(t.sent[0].text, new RegExp(`c/#i/${token}`));
-  assert.match(t.sent[0].subject, /^Deposit invoice INV-X-D: Harbour/);
+  const sentOut = toClients(t);
+  assert.equal(sentOut.length, 1);
+  assert.equal(sentOut[0].to, 'priya@salt.example', 'blank recipient falls back to the client’s email');
+  assert.match(sentOut[0].text, new RegExp(`c/#i/${token}`));
+  assert.match(sentOut[0].subject, /^Deposit invoice INV-X-D: Harbour/);
   assert.match(sends.getSend(db, voided.id).error, /voided/);
   assert.equal(db.prepare("SELECT public_token FROM invoices WHERE id = 'inv_m2'").get().public_token, null, 'no link made for a refused one');
 });
@@ -430,6 +434,6 @@ test('APP_URL: only an absolute http(s) address counts; blank or relative fails 
     const row = sends.addSend(db, { docKind: 'estimate', docId: p.eid, versionId: p.vid, toEmail: 'a@b.co', scheduledFor: iso(T0) }, iso(T0));
     assert.deepEqual(await box.runDue(), { sent: 0, failed: 1 }, JSON.stringify(appUrl));
     assert.match(sends.getSend(db, row.id).error, /APP_URL/);
-    assert.equal(transport.sent.length, 0, 'nothing mailed with a relative link');
+    assert.equal(toClients(transport).length, 0, 'nothing mailed with a relative link');
   }
 });

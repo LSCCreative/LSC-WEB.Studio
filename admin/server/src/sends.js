@@ -40,7 +40,7 @@
 const { newId, nowIso } = require('./db');
 const { newToken, signatureRow, signaturePdf, liveVersion } = require('./public');
 const { readSettings } = require('./ratecard');
-const { documentEmail, ownerSignedEmail, signedCopyEmail, isEmail } = require('./mail');
+const { documentEmail, ownerSignedEmail, signedCopyEmail, sendFailedOwnerEmail, isEmail } = require('./mail');
 const { agreementFilename } = require('./pdf');
 const { appUrlOf } = require('./config');
 
@@ -493,6 +493,37 @@ function createOutbox(db, mailer, opts = {}) {
     );
   }
 
+  /* The studio's alert that a client's email failed. Best effort and never
+     rejects: the row is marked failed either way. Not for the studio's own
+     notice (it would only fail the same way), and nothing if email isn't set up. */
+  async function tellOwnerFailed(row, error) {
+    try {
+      if (row.purpose === 'owner_signed') return;
+      const owner = mailer && mailer.configured ? mailer.replyTo : '';
+      if (!owner) return;
+      let doc = null;
+      try { doc = documentContext(db, row); } catch (_) { /* the document is gone: say what we know */ }
+      const kindWord = !doc ? 'email' : doc.kind === 'estimate' ? 'quote' : `invoice${doc.number ? ` ${doc.number}` : ''}`;
+      const what = row.purpose === 'client_signed_copy' ? 'signed copy' : kindWord;
+      const projectId = doc && doc.project ? doc.project.id : null;
+      await mailer.send({
+        to: owner,
+        ...sendFailedOwnerEmail({
+          business: businessOf(db),
+          appUrl: ctx.appUrl,
+          what,
+          to: row.to_email || (doc && String(doc.client.email || '').trim()) || '',
+          error,
+          projectName: doc ? doc.projectName : '',
+          upid: doc ? doc.upid : '',
+          link: projectId && ctx.appUrl ? `${ctx.appUrl}#/projects/${projectId}` : '',
+        }),
+      });
+    } catch (err) {
+      console.error(`[mail] failed-send alert for ${row.id} didn't go: ${err && err.code ? err.code : 'error'}`);
+    }
+  }
+
   async function deliver(row) {
     let outcome;
     try {
@@ -503,6 +534,8 @@ function createOutbox(db, mailer, opts = {}) {
       outcome = { status: 'failed', error: String((err && err.message) || err).slice(0, 300) };
       console.error(`[mail] send ${row.id} (${row.purpose}) failed: ${err && err.code ? err.code : 'error'}`);
     }
+    // Before the row is marked, so the alert is already out when the panel shows "failed".
+    if (outcome.status === 'failed') await tellOwnerFailed(row, outcome.error);
     const at = now();
     if (outcome.status === 'sent') {
       const late = Date.parse(at) - Date.parse(row.scheduled_for) > LATE_AFTER_MS ? 1 : 0;

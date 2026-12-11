@@ -757,6 +757,35 @@ function filesNotSentOwnerEmail(v) {
   };
 }
 
+/**
+ * The studio's alert that an email to a client failed to send (a quote, an
+ * invoice, or the client's signed copy). The row stays `failed` in the send
+ * panel for a retry; this is so the owner finds out without opening the project.
+ *
+ * @param {{business:object, appUrl:string, what:string, to:string, error?:string,
+ *          projectName?:string, upid?:string, link?:string}} v  `what`: "quote", "invoice INV-1", "signed copy"
+ */
+function sendFailedOwnerEmail(v) {
+  const lines = [
+    `The ${v.what}${v.projectName ? ` for ${v.projectName}` : ''} didn’t reach ${v.to || 'the client'}. The email failed to send${v.error ? ` (${v.error})` : ''}.`,
+    'Open the project and press Retry under the document, or send it another way.',
+  ];
+  const button = 'Open the project';
+  return {
+    subject: `Email not sent: ${v.what}${v.projectName ? ` (${v.projectName})` : ''}${v.upid ? ` ${v.upid}` : ''}`,
+    text: `${lines.join('\n\n')}${v.link ? `\n\n${button}: ${v.link}` : ''}`,
+    html: shell({
+      heading: 'Email not sent',
+      sub: line(v.projectName, v.upid),
+      bodyHtml: lines.map((l) => `<p style="margin:0 0 14px">${esc(l)}</p>`).join(''),
+      button: v.link ? { label: button, url: v.link } : null,
+      business: businessOf(v),
+      appUrl: v.appUrl,
+      owner: true,
+    }),
+  };
+}
+
 /** Settings → Email's "Send a test email": in the clients' dress, footer and
     all, since checking how they see it is what it's for. */
 function testEmail(v = {}) {
@@ -803,5 +832,5 @@ module.exports = {
   createMailer, isEmail, NOT_CONFIGURED, logoUrlOf,
   documentEmail, ownerSignedEmail, signedCopyEmail, testEmail, passwordResetEmail, callSheetEmail,
   portalInviteEmail, notesSubmittedEmail, paymentClaimedEmail, deemedReminderEmail,
-  filesReadyEmail, filesSentOwnerEmail, filesNotSentOwnerEmail,
+  filesReadyEmail, filesSentOwnerEmail, filesNotSentOwnerEmail, sendFailedOwnerEmail,
 };

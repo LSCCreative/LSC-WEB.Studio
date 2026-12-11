@@ -34,9 +34,10 @@ let offline; // email not set up
 const servers = [];
 const mail = [];
 let failing = false;
+let failTo = ''; // fail only mail to this address (so the studio's alert can still go)
 const transport = {
   async sendMail(m) {
-    if (failing) throw new Error('connect ECONNREFUSED');
+    if (failing || (failTo && m.to === failTo)) throw new Error('connect ECONNREFUSED');
     mail.push(m);
     return { messageId: '<x@test>' };
   },
@@ -451,7 +452,8 @@ test('a failed email is cancelled when its document moves on, and can’t be ret
   await settle(() => rowsOf(moved.id)[0].status !== 'scheduled');
   assert.equal(rowsOf(moved.id)[0].status, 'failed');
   assert.match(rowsOf(moved.id)[0].error, /won’t be sent/);
-  assert.equal(mail.filter((m) => m.subject.includes(moved.upid)).length, 0);
+  // Nothing went to the client; the studio's failure alert is the only mail about it.
+  assert.equal(mail.filter((m) => m.subject.includes(moved.upid) && m.to !== 'owner@example.com').length, 0);
 
   // Paid after the invoice's email failed: cancelled, so no retry asks for money already in.
   const dep = await deposit();
@@ -489,4 +491,20 @@ test('changing a scheduled invoice email refuses a due date that isn’t a real 
   assert.equal(invRow(dep.id).due_at, dayIn(9));
   assert.equal((await put(`/api/sends/${id}`, { dueAt: `${year}-02-28` })).status, 200);
   assert.equal(invRow(dep.id).due_at, `${year}-02-28`);
+});
+
+test('a failed client email alerts the studio, once, with the reason and a link to the project', async () => {
+  const est = await estimate();
+  mail.length = 0;
+  failTo = 'priya@salt.example';
+  await send(est, email());
+  await settle(() => rowsOf(est.id)[0] && rowsOf(est.id)[0].status === 'failed');
+  failTo = '';
+  assert.equal(rowsOf(est.id)[0].status, 'failed');
+  assert.equal(mail.length, 1, 'only the studio alert went');
+  assert.equal(mail[0].to, 'owner@example.com');
+  assert.match(mail[0].subject, /^Email not sent: quote/);
+  assert.match(mail[0].text, /priya@salt\.example/);
+  assert.match(mail[0].text, /ECONNREFUSED/);
+  assert.match(mail[0].text, new RegExp(`#/projects/${est.projectId}`));
 });
