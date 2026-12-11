@@ -254,6 +254,81 @@ a:hover { color: var(--ink); }
   font-size: 15px;
 }
 
+/* ── Date strip: one card per production day ──────────────────────────────── */
+
+.strip {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+/* Phone: three to a row, no sideways scroll. */
+.dcard {
+  position: relative;
+  flex: 0 0 calc((100% - 16px) / 3);
+  min-width: 0;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.dcard-vis {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: 10px 4px 8px;
+  text-align: center;
+  line-height: 1.2;
+}
+.dcard-wd, .dcard-mo, .dcard-time, .dcard-status { font-family: var(--mono); }
+.dcard-wd, .dcard-mo { font-size: 13px; }
+.dcard-num {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 40px;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin: 2px 0;
+  font-variant-numeric: lining-nums;
+}
+.dcard-num.dcard-tbc { font-size: 26px; letter-spacing: 0; line-height: 1.3; }
+.dcard-time { margin-top: 6px; font-size: 12px; min-height: 2.4em; }
+.dcard-status {
+  margin-top: 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Solid / outlined / dashed. The words repeat it, so colour is never the cue. */
+.dcard-confirmed { background: var(--ink); color: var(--paper); }
+.dcard-pencilled { border-style: solid; }
+.dcard-proposed { border-style: dashed; }
+.dcard-gone { border-color: var(--terra-dk); border-style: dashed; color: var(--muted); }
+.dcard-gone .dcard-num,
+.dcard-gone .dcard-wd,
+.dcard-gone .dcard-mo { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.dcard-gone .dcard-status { color: var(--terra-dk); }
+
+.strip-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 14px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.key-item { display: inline-flex; align-items: center; gap: 7px; }
+.key-swatch { width: 16px; height: 12px; border: 2px solid var(--ink); background: var(--paper); }
+.key-confirmed { background: var(--ink); }
+.key-proposed { border-style: dashed; }
+.key-gone { border-style: dashed; border-color: var(--terra-dk); }
+
+@media (min-width: 560px) {
+  .dcard { flex: 0 0 116px; }
+}
+
 /* ── Production days: the call sheet ──────────────────────────────────────── */
 
 .day {
@@ -378,6 +453,41 @@ a:hover { color: var(--ink); }
 }
 .incl li { padding: 3px 0; }
 .incl-tag { color: var(--muted); }
+
+/* ── How we'll make it: the three stages ─────────────────────────────────────
+   Equal columns, names only. Phone: one stage per row, a hairline between.
+   560px and up: side by side, a hairline down between them. */
+
+.stages {
+  display: grid;
+  margin-top: 14px;
+}
+.stage + .stage {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.stage-label {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.stage-list li { padding: 3px 0; }
+.stage-empty { color: var(--muted); }
+@media (min-width: 560px) {
+  .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stage { padding-right: 18px; }
+  .stage + .stage {
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 18px;
+    border-top: 0;
+    border-left: 1px solid var(--hair);
+  }
+  .stage:last-child { padding-right: 0; }
+}
 
 /* ── Your investment ──────────────────────────────────────────────────────── */
 

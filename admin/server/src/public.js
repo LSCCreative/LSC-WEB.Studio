@@ -77,9 +77,63 @@ const clientDay = (day, items) => ({
 
 const clientDays = (estimate, pricing) => daysWithItems(estimate, pricing).map(({ day, items }) => clientDay(day, items));
 
+/* The three stages of a job, by rate-card section id. A section's `stage` is
+   one of these, or '' for any other (hire, travel, crew, a custom labour
+   section). Views frozen before the stage id existed have no `stage` key at
+   all; the client page matches those by label instead (quote-stages task 2). */
+const STAGE_IDS = new Set(['preprod', 'prod', 'post']);
+
 function clientSections(estimate, pricing) {
   return serviceGroups(estimate.activeRows || {}, (pricing && pricing.labourSections) || [], estimate.sectionLabels, dayIdsOf(estimate))
-    .map((g) => ({ label: str(g.label), items: g.items.map((it) => ({ name: str(it.name), tag: str(it.tag) })) }));
+    .map((g) => ({
+      label: str(g.label),
+      stage: g.kind === 'labour' && STAGE_IDS.has(g.id) ? g.id : '',
+      items: g.items.map((it) => ({ name: str(it.name), tag: str(it.tag) })),
+    }));
+}
+
+/* What this quote calls each stage: the estimate's own snapshot of the
+   headings, else the rate card's, else the stage's plain name. Read for empty
+   stages too, so a stage drawn as "Not included" still carries its name. */
+const STAGE_NAMES = { preprod: 'Pre-Production', prod: 'Production', post: 'Post-Production' };
+function stageLabelsOf(estimate, pricing) {
+  const labels = (estimate && estimate.sectionLabels) || {};
+  const card = (pricing && pricing.labourSections) || [];
+  const out = {};
+  STAGE_IDS.forEach((id) => {
+    const sec = card.find((x) => x && x.id === id);
+    out[id] = str(labels[id] || (sec && sec.label) || STAGE_NAMES[id]);
+  });
+  return out;
+}
+
+/**
+ * A version frozen before the stage id (quote-stages task 2) gets it now, from
+ * the estimate and rate card stored with it (`snapshot_json`): its sections
+ * are serviceGroups' groups for that snapshot, in that order, so the same
+ * groups re-read tell each section's id. Only when they line up exactly (same
+ * count, same labels); otherwise the page matches by label. Changes `view` in
+ * place; nothing but the stage ids and the three names is read from the snapshot.
+ */
+function backfillStages(view, snapshotJson) {
+  const secs = Array.isArray(view.sections) ? view.sections : [];
+  const missing = secs.some((x) => x && !Object.prototype.hasOwnProperty.call(x, 'stage'));
+  if (!missing && view.stageLabels) return;
+  let snap;
+  try {
+    snap = JSON.parse(snapshotJson || 'null');
+  } catch (_) {
+    snap = null;
+  }
+  if (!snap || !snap.estimate) return;
+  const { estimate, pricing } = snap;
+  if (!view.stageLabels) view.stageLabels = stageLabelsOf(estimate, pricing);
+  if (!missing) return;
+  const groups = serviceGroups(estimate.activeRows || {}, (pricing && pricing.labourSections) || [], estimate.sectionLabels, dayIdsOf(estimate));
+  if (groups.length !== secs.length || groups.some((g, i) => str(g.label) !== str(secs[i] && secs[i].label))) return;
+  secs.forEach((x, i) => {
+    if (x) x.stage = groups[i].kind === 'labour' && STAGE_IDS.has(groups[i].id) ? groups[i].id : '';
+  });
 }
 
 function clientView(estimate, pricing, business, sent) {
@@ -97,6 +151,7 @@ function clientView(estimate, pricing, business, sent) {
     deliverables: clientDeliverables(estimate.activeRows),
     days: clientDays(estimate, pricing),
     sections: clientSections(estimate, pricing),
+    stageLabels: stageLabelsOf(estimate, pricing),
     totals: {
       treatment: gstTreatment(totals, estimate),
       exGst: money(totals.clientPriceExGst),
@@ -296,6 +351,8 @@ function publicEstimate(db, token, today) {
   if (view.client) delete view.client.contactName;
   // And before D103 their disclaimer said "estimate": the words are today's.
   if (view.disclaimer) view.disclaimer = PROPOSED_DISCLAIMER;
+  // And before quote-stages task 2 their sections named no stage.
+  backfillStages(view, version.snapshot_json);
 
   let state = stateOf(db, row, version, project, today);
   if (state === 'open' || state === 'expired') {

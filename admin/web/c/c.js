@@ -33,6 +33,8 @@
     'August', 'September', 'October', 'November', 'December'];
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const STATUS_WORD = { confirmed: 'Confirmed', pencilled: 'Pencilled', proposed: 'Proposed' };
+  // What the client reads: a day held for them is "Held" (the admin keeps "Pencilled").
+  const CLIENT_STATUS = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed' };
   const API = String(globalThis.LSC_API_BASE || '').replace(/\/+$/, '');
 
   const doc = document.getElementById('doc');
@@ -166,6 +168,42 @@
       }).join('') + '</ul></section>';
   }
 
+  /* The date strip: one card per production day, nothing priced. The card's
+     fill and edge say the status (solid, outlined, dashed); the word says it
+     too, and a screen reader gets one plain sentence per day. */
+  function dateStrip(e) {
+    const list = e.days || [];
+    if (!list.length) return '';
+    const word = (d) => d.unavailable ? 'No longer available' : (CLIENT_STATUS[d.status] || 'Proposed');
+    const styleOf = (d) => d.unavailable ? 'gone' : (CLIENT_STATUS[d.status] ? d.status : 'proposed');
+    const seen = [];
+    list.forEach((d) => { const k = styleOf(d); if (seen.indexOf(k) < 0) seen.push(k); });
+    const keyOrder = ['confirmed', 'pencilled', 'proposed', 'gone'].filter((k) => seen.indexOf(k) >= 0);
+    const keyWord = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed', gone: 'No longer available' };
+    const anyProposed = list.some((d) => d.status === 'proposed' && !d.unavailable);
+    return '<section class="block" aria-labelledby="h-days">' + sectionHead('h-days', 'Production days') +
+      '<ul class="strip">' + list.map((d) => {
+        const p = parts(d.date);
+        const times = dayTimes(d);
+        const spoken = dayDate(d.date) + ', ' + (times || 'times to be confirmed') + ', ' + word(d);
+        return '<li class="dcard dcard-' + styleOf(d) + '">' +
+          '<span class="visually-hidden">' + esc(spoken) + '</span>' +
+          '<span class="dcard-vis" aria-hidden="true">' +
+            (p
+              ? '<span class="dcard-wd">' + WEEKDAYS[p.wd].slice(0, 3) + '</span>' +
+                '<span class="dcard-num">' + p.d + '</span>' +
+                '<span class="dcard-mo">' + MONTHS[p.mo - 1].slice(0, 3) + '</span>'
+              : '<span class="dcard-wd">Date</span><span class="dcard-num dcard-tbc">TBC</span><span class="dcard-mo">&nbsp;</span>') +
+            '<span class="dcard-time">' + esc(times || 'Times TBC') + '</span>' +
+            '<span class="dcard-status">' + esc(word(d)) + '</span>' +
+          '</span></li>';
+      }).join('') + '</ul>' +
+      '<p class="strip-key">' + keyOrder.map((k) =>
+        '<span class="key-item"><span class="key-swatch key-' + k + '" aria-hidden="true"></span>' + keyWord[k] + '</span>').join('') + '</p>' +
+      (anyProposed && e.disclaimer ? '<p class="note">' + esc(e.disclaimer) + '</p>' : '') +
+    '</section>';
+  }
+
   function days(e, heading) {
     const list = e.days || [];
     if (!list.length) return '';
@@ -205,8 +243,87 @@
     '</section>';
   }
 
-  function included(e) {
+  /* The three stages of the job, in rate-card order (quote-stages task 2).
+     A section sent since then names its stage (`stage`: 'preprod', 'prod',
+     'post', or '' for any other); one frozen before has no `stage` key and is
+     matched by its label, so "Pre-Production", "Pre Production" and
+     "Preproduction" all count. A section whose label matches nothing stays in
+     "Also included", as it was. */
+  const STAGES = [
+    { id: 'preprod', label: 'Pre-Production' },
+    { id: 'prod', label: 'Production' },
+    { id: 'post', label: 'Post-Production' },
+  ];
+  const STAGE_OF_LABEL = { preproduction: 'preprod', production: 'prod', postproduction: 'post' };
+  const stageOf = (s) => (Object.prototype.hasOwnProperty.call(s, 'stage')
+    ? String(s.stage || '')
+    : STAGE_OF_LABEL[String(s.label || '').toLowerCase().replace(/[^a-z]/g, '')] || '');
+
+  /* Splits the quote's services into the three stage columns and the rest.
+     Production lists every production service once: the ones on a day are
+     only under their days in the view (that's where the PDF prices them), so
+     their names are taken from there, each name once. */
+  function stagesOf(e) {
     const secs = (e.sections || []).filter((s) => s && s.items && s.items.length);
+    const names = e.stageLabels || {};
+    const cols = STAGES.map((st) => ({ id: st.id, label: names[st.id] || st.label, items: [], found: false }));
+    const rest = [];
+    secs.forEach((s) => {
+      const col = cols.find((c) => c.id === stageOf(s));
+      if (!col || col.found) { rest.push(s); return; }
+      col.found = true;
+      col.label = s.label || col.label;  // the rate card's own name, as sent
+      col.items = s.items.filter((it) => it && it.name);
+    });
+    const prod = cols[1];
+    const seen = new Set(prod.items.map((it) => String(it.name)));
+    const onDays = [];
+    // A day the client can no longer book isn't part of the job any more.
+    (e.days || []).filter((d) => d && !d.unavailable).forEach((d) => (d.items || []).forEach((it) => {
+      const name = String((it && it.name) || '');
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      onDays.push({ name: name, tag: '' });
+    }));
+    prod.items = onDays.concat(prod.items);
+    /* A section frozen before stage ids that matched no stage (a heading
+       renamed before it was sent, and a snapshot that couldn't say) may be
+       one of the stages: then an empty stage can't honestly say "Not
+       included", so it points below instead. Hire, travel, crew and
+       "Archived Services" are never stages. */
+    const NOT_STAGES = ['Equipment Hire', 'Travel & Accommodation', 'External Crew & Contracts', 'Archived Services'];
+    const unsure = rest.some((s) => !Object.prototype.hasOwnProperty.call(s, 'stage') && NOT_STAGES.indexOf(s.label) < 0);
+    return { cols: cols, rest: rest, unsure: unsure };
+  }
+
+  /* What an empty stage says. Production with days booked is on those days,
+     even when none is itemised yet. */
+  function emptyWords(e, split, c) {
+    if (c.id === 'prod' && (e.days || []).some((d) => d && !d.unavailable)) return 'On the production days above';
+    if (split.unsure) return 'See “Also included” below';
+    return 'Not included in this quote';
+  }
+
+  /* "How we'll make it": three equal columns, names only. An empty stage
+     says so, so the three always read the same. */
+  function stages(e, split) {
+    if (!split.cols.some((c) => c.items.length) && !(e.days || []).length) return '';
+    return '<section class="block" aria-labelledby="h-stages">' + sectionHead('h-stages', 'How we’ll make it') +
+      '<div class="stages">' + split.cols.map((c) =>
+        '<section class="stage" aria-labelledby="h-stage-' + c.id + '">' +
+          '<h3 class="stage-label" id="h-stage-' + c.id + '">' + esc(c.label) + '</h3>' +
+          (c.items.length
+            ? '<ul class="stage-list">' + c.items.map((it) => '<li>' + esc(it.name) +
+                (it.tag ? '<span class="incl-tag"> · ' + esc(it.tag) + '</span>' : '') + '</li>').join('') + '</ul>'
+            : '<p class="stage-empty">' + emptyWords(e, split, c) + '</p>') +
+        '</section>').join('') +
+      '</div></section>';
+  }
+
+  /* `only` narrows it to the sections not drawn as a stage (the quote);
+     the invoice still lists every section here. */
+  function included(e, only) {
+    const secs = (only || e.sections || []).filter((s) => s && s.items && s.items.length);
     if (!secs.length) return '';
     return '<section class="block" aria-labelledby="h-incl">' + sectionHead('h-incl', 'Also included') +
       '<div class="incl">' + secs.map((s) =>
@@ -336,7 +453,9 @@
 
   function render(e) {
     current = e;
-    doc.innerHTML = masthead(e) + deliverables(e) + days(e) + included(e) + investment(e) + action(e) + footer(e) + dock(e);
+    const split = stagesOf(e);
+    doc.innerHTML = masthead(e) + dateStrip(e) + deliverables(e) + stages(e, split) + included(e, split.rest) +
+      investment(e) + action(e) + footer(e) + dock(e);
     doc.removeAttribute('aria-busy');
     document.title = (e.name ? e.name + ' — ' : '') + 'Quote — LSC Creative';
     watchDock();

@@ -157,8 +157,8 @@ test('sending freezes v1: a 43-character link, and the client view the page read
   const postLabel = JSON.parse(db.prepare('SELECT data_json FROM pricing WHERE id = 1').get().data_json)
     .labourSections.find((sec) => sec.id === 'post').label;
   assert.deepEqual(e.sections, [
-    { label: postLabel, items: [{ name: 'Edit', tag: 'Brand film' }] },
-    { label: 'Equipment Hire', items: [{ name: 'Drone package', tag: '1 day' }] },
+    { label: postLabel, stage: 'post', items: [{ name: 'Edit', tag: 'Brand film' }] },
+    { label: 'Equipment Hire', stage: '', items: [{ name: 'Drone package', tag: '1 day' }] },
   ]);
   assert.deepEqual(e.totals, { treatment: 'none', exGst: est.totals.clientPriceExGst, gst: 0, total: est.totals.totalIncGst });
   assert.match(e.disclaimer, /proposed dates are not locked in/);
@@ -1283,4 +1283,47 @@ test('client and invoice pages: a planned post line prints as any edit line; its
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
   const inv = (await pubInv(await live(accepted.body.invoices.find((i) => i.kind === 'single')))).body.invoice;
   assert.doesNotMatch(JSON.stringify(inv), PLANNED_LEAK);
+});
+
+/* quote-stages task 2: a version frozen before sections named their stage. */
+function freezeAsOld(token, edit) {
+  const v = db.prepare('SELECT v.id, v.client_view_json, v.snapshot_json FROM estimate_versions v JOIN estimates e ON e.id = v.estimate_id WHERE e.public_token = ? ORDER BY n DESC LIMIT 1').get(token);
+  const view = JSON.parse(v.client_view_json);
+  const snap = JSON.parse(v.snapshot_json);
+  view.sections.forEach((s) => delete s.stage);
+  delete view.stageLabels;
+  edit(view, snap);
+  db.prepare('UPDATE estimate_versions SET client_view_json = ?, snapshot_json = ? WHERE id = ?').run(JSON.stringify(view), JSON.stringify(snap), v.id);
+}
+
+test('a new view names each section’s stage and what the quote calls each stage', async () => {
+  const est = await shoot();
+  const { token } = await sent(est);
+  const e = (await pub(token)).body.estimate;
+  assert.deepEqual(Object.keys(e.stageLabels).sort(), ['post', 'preprod', 'prod']);
+  assert.ok(e.sections.every((s) => typeof s.stage === 'string'));
+});
+
+test('an old view gets its stages from the snapshot sent with it, renamed heading and all', async () => {
+  const est = await shoot();
+  const { token } = await sent(est);
+  freezeAsOld(token, (view, snap) => {
+    // A heading renamed on the estimate before it was sent: the page could never match it by label.
+    view.sections.find((s) => s.items.some((it) => it.name === 'Edit')).label = 'Edit & Delivery';
+    snap.estimate.sectionLabels = Object.assign({}, snap.estimate.sectionLabels, { post: 'Edit & Delivery', prod: 'Shoot' });
+  });
+  const e = (await pub(token)).body.estimate;
+  assert.deepEqual(e.sections.map((s) => [s.label, s.stage]), [['Edit & Delivery', 'post'], ['Equipment Hire', '']]);
+  assert.equal(e.stageLabels.post, 'Edit & Delivery');
+  assert.equal(e.stageLabels.prod, 'Shoot', 'the production stage’s own name, though no section carries it');
+  assert.doesNotMatch(JSON.stringify(e), FORBIDDEN, 'nothing else comes from the snapshot');
+});
+
+test('an old view whose snapshot doesn’t line up is left for the page to match by label', async () => {
+  const est = await shoot();
+  const { token } = await sent(est);
+  freezeAsOld(token, (view) => { view.sections.push({ label: 'Something older', items: [{ name: 'X', tag: '' }] }); });
+  const e = (await pub(token)).body.estimate;
+  assert.ok(e.sections.every((s) => !('stage' in s)), 'no stage is guessed');
+  assert.ok(e.stageLabels, 'the names still come from the snapshot');
 });
