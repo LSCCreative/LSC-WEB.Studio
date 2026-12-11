@@ -147,7 +147,7 @@ test('every field has a value, in the words the client PDF uses', () => {
   // Dated days first, in date order; a day with no date last.
   assert.equal(v.production_days, [
     'Wednesday 14 October 2026 · Confirmed · 7:00am–5:00pm',
-    'Friday 16 October 2026 · Pencilled · 6:00pm–2:00am (ends next day)',
+    'Friday 16 October 2026 · Held · 6:00pm–2:00am (ends next day)',
     'Date TBC · Proposed',
   ].join('\n'));
 });
@@ -160,8 +160,14 @@ test('a day reads as it does on the client invoice PDF', () => {
   const html = buildEstimateHtml({ ...estimate, docType: 'invoice', invoiceNumber: 'INV-1' }, { labourSections: [] }, {});
   const line = agreementValues({ days: estimate.days }).production_days;
   const [date, word, times] = line.split(' · ');
-  assert.ok(html.includes(date), 'the PDF prints the date as ' + date);
-  assert.ok(html.includes(word + ' &middot; ' + times), 'the PDF prints the status and times as ' + word + ' · ' + times);
+  assert.equal(word, 'Held');
+  // The invoice PDF draws the day as a card (weekday, number, month), not the
+  // agreement's long date; the times agree. The status word is "Held" there
+  // until new agreements say it too (quote-stages task 5).
+  assert.match(date, /^Friday 16 October 2026$/);
+  assert.match(html, />Fri<\/div>.*>16<\/div>.*>Oct<\/div>/s, 'the PDF draws Fri 16 Oct');
+  assert.ok(html.includes(times.replace(' (ends next day)', '')), 'the PDF prints the times ' + times);
+  assert.match(html, />Held<\/div>/);
 });
 
 test('missing inputs give blanks, never "undefined"', () => {
@@ -350,7 +356,7 @@ test('the header: parties, intro, project, payment, scope and days, with empty p
     'PAYMENT SCHEDULE\nTotal: $12,345.60\nDeposit (40%): $4,938.24\nBalance: $7,407.36\nInvoices are due 7 days after each is issued',
     'SCOPE AND PRODUCTION DAYS\nThe services and deliverables are as set out in the Quote.\nProduction days:\n' +
       'Wednesday 14 October 2026 · Confirmed · 7:00am–5:00pm\n' +
-      'Friday 16 October 2026 · Pencilled · 6:00pm–2:00am (ends next day)\nDate TBC · Proposed',
+      'Friday 16 October 2026 · Held · 6:00pm–2:00am (ends next day)\nDate TBC · Proposed',
   ].join('\n\n'));
 
   // A client with no ABN, email or phone; a business with no signer or contact;

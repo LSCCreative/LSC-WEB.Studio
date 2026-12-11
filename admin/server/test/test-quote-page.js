@@ -29,7 +29,8 @@ function node() {
 }
 
 /* Runs c.js on `#e/<token>` with `view` as the GET's estimate; resolves with the page's HTML. */
-async function draw(view) {
+async function draw(view, as) {
+  const inv = as === 'invoice';
   const doc = node();
   const ids = { doc, 'c-status': node() };
   const document = {
@@ -42,14 +43,14 @@ async function draw(view) {
   const fetched = new Promise((r) => { done = r; });
   const sandbox = {
     document,
-    location: { hash: '#e/tok123' },
+    location: { hash: inv ? '#i/tok123' : '#e/tok123' },
     LSC_API_BASE: 'https://api.test',
     localStorage: { getItem: () => null },
     setTimeout, clearTimeout, console,
     addEventListener() {}, scrollTo() {},
     fetch: async () => {
       setTimeout(done, 0);
-      return { ok: true, status: 200, json: async () => ({ estimate: view }) };
+      return { ok: true, status: 200, json: async () => (inv ? { invoice: view } : { estimate: view }) };
     },
   };
   sandbox.window = sandbox;
@@ -241,4 +242,135 @@ test('the page reads quantities in the same unit words the PDF writes them in', 
   assert.ok(m, 'c.js has its UNIT_WORDS');
   const page = vm.runInNewContext('(' + m[1] + ')');
   assert.deepEqual(JSON.parse(JSON.stringify(page)), require('../src/pdf').UNIT_WORDS);
+});
+
+/* Invoices get the same date strip (quote-stages task 4). */
+const invoice = (over) => Object.assign({
+  kind: 'invoice', invoiceKind: 'final', state: 'sent', number: 'INV-1', upid: 'LSC-1', name: 'Brand film',
+  client: { businessName: 'Saltwater Co.' }, business: { name: 'LSC Creative', email: 'hi@example.com' },
+  deliverables: [], sections: [], extras: [], deposit: null, payment: null,
+  totals: { treatment: 'none', estimateTotal: 5000, extras: 0, total: 5000, lessDeposit: null, due: { exGst: 5000, gst: 0, total: 5000 } },
+}, over);
+
+test('a balance invoice: the strip, then each day\'s priced items', async () => {
+  const html = await draw(invoice({ days: days.map((d) => Object.assign({}, d, { status: 'confirmed' })) }), 'invoice');
+  const strip = html.indexOf('class="strip"');
+  const priced = html.indexOf('id="h-priced"');
+  assert.ok(strip > 0 && priced > strip, 'the strip comes before the priced list');
+  assert.equal((html.match(/class="dcard /g) || []).length, 2);
+  assert.match(html.slice(strip, priced), /Confirmed/);
+  assert.match(html.slice(priced), /Video Capture[\s\S]*\$1,120/);
+  assert.doesNotMatch(html, /class="day-num/, 'the old day blocks are gone');
+});
+
+test('a deposit invoice: the strip under "Production days booked", nothing priced', async () => {
+  const html = await draw(invoice({
+    invoiceKind: 'deposit', deposit: { pct: 50, estimateTotal: 5000 },
+    days: [{ date: '2027-03-06', status: 'confirmed', startTime: '07:00', endTime: '17:00', items: [] },
+           { date: null, status: 'proposed', startTime: null, endTime: null, items: [] }],
+  }), 'invoice');
+  assert.match(html, /Production days booked/);
+  assert.equal((html.match(/class="dcard /g) || []).length, 2);
+  assert.doesNotMatch(html, /h-priced/);
+});
+
+/* Every quote state still reads right with the strip and stage columns
+   (quote-stages task 6). */
+const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+const stateDays = [
+  { date: '2027-03-06', status: 'confirmed', startTime: '07:00', endTime: '17:00', items: [{ name: 'Video Capture', qty: '1 full day' }] },
+  { date: '2027-03-07', status: 'proposed', startTime: null, endTime: null, items: [] },
+];
+const stateView = (over) => base(Object.assign({ days: stateDays, sections: [] }, over));
+
+test('open: strip with a key, the proposed note, Accept and the dock', async () => {
+  const html = await draw(stateView({ disclaimer: 'Proposed dates are not yet held.' }));
+  assert.match(html, /class="strip"/);
+  assert.match(html, /key-confirmed[\s\S]*Confirmed[\s\S]*key-proposed[\s\S]*Proposed/);
+  assert.match(html, /Proposed dates are not yet held/);
+  assert.match(html, /data-act="accept" id="accept-main"/);
+  assert.match(html, /class="dock"/);
+});
+
+test('taken: a struck, labelled card and the notice that points at it', async () => {
+  const html = await draw(stateView({
+    state: 'taken', disclaimer: 'x',
+    days: [stateDays[0], Object.assign({}, stateDays[1], { unavailable: true })],
+  }));
+  assert.match(html, /dcard-gone/);
+  assert.match(plain(html), /Saturday 6 March 2027.*Confirmed.*Sunday 7 March 2027.*No longer available/);
+  assert.match(html, /key-gone/);
+  assert.match(html, /Some proposed dates are no longer available/);
+  assert.match(html, /marked above/);
+  assert.doesNotMatch(html, /accept-main|class="dock"/);
+});
+
+test('taken, more than one day: the notice counts them', async () => {
+  const html = await draw(stateView({
+    state: 'taken',
+    days: stateDays.map((d) => Object.assign({}, d, { status: 'proposed', unavailable: true })),
+  }));
+  assert.match(html, /Other bookings have taken 2 of the proposed dates, marked above\./);
+  assert.doesNotMatch(html, /one of the proposed dates/);
+});
+
+test('the total is the whole job\'s: "Your investment", not "Production total"', async () => {
+  const html = await draw(stateView({}));
+  assert.match(html, /id="h-total">Your investment<\/h2>/);
+  assert.doesNotMatch(html, /Production total/);
+});
+
+test('the strip, the stages and the deliverables stay lists for Safari (role="list" under list-style: none)', async () => {
+  const html = await draw(base({ days: stateDays, sections: [{ label: 'Pre-Production', stage: 'preprod', items: [{ name: 'Meeting', tag: '' }] }] }));
+  assert.match(html, /<ul class="strip" role="list">/);
+  assert.match(html, /<ul class="stage-list" role="list">/);
+  assert.match(html, /<ul class="deliv" role="list">/);
+});
+
+test('accepted: days read Confirmed, the thank-you is true, no proposed note', async () => {
+  const html = await draw(stateView({
+    state: 'accepted', acceptedOn: '2026-12-05', disclaimer: '',
+    days: stateDays.map((d) => Object.assign({}, d, { status: 'confirmed' })),
+  }));
+  assert.doesNotMatch(html, /dcard-proposed/);
+  assert.match(html, /The production days above are confirmed/);
+  assert.match(html, /Accepted/);
+  assert.doesNotMatch(html, /accept-main|Valid until/);
+});
+
+test('accepted with a Date TBC day: the thank-you says only the dated days are confirmed', async () => {
+  const html = await draw(stateView({
+    state: 'accepted', acceptedOn: '2026-12-05', disclaimer: '',
+    days: [Object.assign({}, stateDays[0]), { date: null, status: 'proposed', startTime: null, endTime: null, items: [] }],
+  }));
+  assert.match(html, /The dated production days above are confirmed/);
+  assert.match(html, /Date[\s\S]*TBC/);
+});
+
+for (const [state, title] of [['expired', 'This quote has expired'], ['declined', 'This quote was declined']]) {
+  test(state + ': the page still draws, with the notice and no Accept', async () => {
+    const html = await draw(stateView({ state }));
+    assert.match(html, /class="strip"/);
+    assert.match(html, new RegExp(title));
+    assert.doesNotMatch(html, /accept-main|class="dock"/);
+  });
+}
+
+test('superseded: a link to the newer quote, or "we’re revising" without one', async () => {
+  const withLink = await draw(stateView({ state: 'superseded', latestToken: 'newtok' }));
+  assert.match(withLink, /href="#e\/newtok"/);
+  assert.match(withLink, /class="strip"/);
+  const without = await draw(stateView({ state: 'superseded', latestToken: null }));
+  assert.match(without, /We’re revising this quote/);
+  assert.doesNotMatch(without, /href="#e\//);
+});
+
+test('an old version sent before stages: it still draws its days and its sections', async () => {
+  const html = await draw(stateView({
+    days: stateDays.map((d) => Object.assign({}, d, { items: d.items.map((i) => Object.assign({}, i, { price: 1 })) })),
+    sections: [{ label: 'Pre-Production', items: [{ name: 'Planning', tag: '' }] }],
+  }));
+  assert.match(html, /class="strip"/);
+  assert.match(html, /Planning/);
+  assert.doesNotMatch(html, /\$1\.00/, 'a stray item price never prints');
 });

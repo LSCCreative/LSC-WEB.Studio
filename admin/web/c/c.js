@@ -32,7 +32,6 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const STATUS_WORD = { confirmed: 'Confirmed', pencilled: 'Pencilled', proposed: 'Proposed' };
   // What the client reads: a day held for them is "Held" (the admin keeps "Pencilled").
   const CLIENT_STATUS = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed' };
   const API = String(globalThis.LSC_API_BASE || '').replace(/\/+$/, '');
@@ -105,11 +104,6 @@
 
   // ── Pieces ────────────────────────────────────────────────────────────────
 
-  function chip(status, unavailable) {
-    if (unavailable) return '<span class="chip chip-gone">No longer available</span>';
-    return '<span class="chip chip-' + esc(status) + '">' + esc(STATUS_WORD[status] || 'Proposed') + '</span>';
-  }
-
   /* Letterhead, then who it's for and its dates, then the job and the note.
      The client is a business (B2B): no contact person's name is printed. */
   function masthead(e) {
@@ -155,7 +149,7 @@
     const rows = (e.deliverables || []).filter((d) => d && d.name);
     if (!rows.length) return '';
     return '<section class="block" aria-labelledby="h-deliv">' + sectionHead('h-deliv', 'Deliverables') +
-      '<ul class="deliv">' + rows.map((d) => {
+      '<ul class="deliv" role="list">' + rows.map((d) => {
         const qty = Math.max(1, Math.round(Number(d.qty) || 1));
         return '<li class="deliv-item">' +
           '<span class="deliv-frame deliv-stack-' + Math.min(qty, 3) + '" style="aspect-ratio:' + ratioOf(d.format) + '" aria-hidden="true"></span>' +
@@ -171,7 +165,7 @@
   /* The date strip: one card per production day, nothing priced. The card's
      fill and edge say the status (solid, outlined, dashed); the word says it
      too, and a screen reader gets one plain sentence per day. */
-  function dateStrip(e) {
+  function dateStrip(e, heading) {
     const list = e.days || [];
     if (!list.length) return '';
     const word = (d) => d.unavailable ? 'No longer available' : (CLIENT_STATUS[d.status] || 'Proposed');
@@ -181,8 +175,8 @@
     const keyOrder = ['confirmed', 'pencilled', 'proposed', 'gone'].filter((k) => seen.indexOf(k) >= 0);
     const keyWord = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed', gone: 'No longer available' };
     const anyProposed = list.some((d) => d.status === 'proposed' && !d.unavailable);
-    return '<section class="block" aria-labelledby="h-days">' + sectionHead('h-days', 'Production days') +
-      '<ul class="strip">' + list.map((d) => {
+    return '<section class="block" aria-labelledby="h-days">' + sectionHead('h-days', heading || 'Production days') +
+      '<ul class="strip" role="list">' + list.map((d) => {
         const p = parts(d.date);
         const times = dayTimes(d);
         const spoken = dayDate(d.date) + ', ' + (times || 'times to be confirmed') + ', ' + word(d);
@@ -204,42 +198,27 @@
     '</section>';
   }
 
-  function days(e, heading) {
-    const list = e.days || [];
+  /* An invoice's priced items, a plain list under its date strip: each day
+     that has items, its date and times, then the items with their prices.
+     The strip says the status, so none is repeated here. */
+  function pricedDays(e) {
+    const list = (e.days || []).filter((d) => d && (d.items || []).length);
     if (!list.length) return '';
-    const anyProposed = list.some((d) => d.status === 'proposed');
-    return '<section class="block" aria-labelledby="h-days">' + sectionHead('h-days', heading || 'Production days') +
+    return '<section class="block" aria-labelledby="h-priced">' + sectionHead('h-priced', 'Priced items by day') +
       list.map((d, i) => {
-        const id = 'day-' + i;
+        const id = 'pday-' + i;
         const times = dayTimes(d);
-        const items = d.items || [];
-        const p = parts(d.date);
-        return '<section class="day' + (d.unavailable ? ' is-gone' : '') + '" aria-labelledby="' + id + '">' +
-          // The gutter is the date drawn large; the heading says it in full.
-          '<div class="day-when" aria-hidden="true">' +
-            (p
-              ? '<span class="day-num">' + p.d + '</span><span class="day-wd">' + WEEKDAYS[p.wd].slice(0, 3) +
-                '</span><span class="day-mo">' + MONTHS[p.mo - 1].slice(0, 3) + '</span>'
-              : '<span class="day-num day-tbc">TBC</span>') +
-          '</div>' +
-          '<div class="day-body">' +
-          '<div class="day-head">' +
-            '<h3 class="day-date" id="' + id + '">' + esc(dayDate(d.date)) + '</h3>' +
-            chip(d.status, d.unavailable) +
-          '</div>' +
+        return '<section class="day" aria-labelledby="' + id + '">' +
+          '<h3 class="day-date" id="' + id + '">' + esc(dayDate(d.date)) + '</h3>' +
           (times ? '<p class="day-times">' + esc(times) + '</p>' : '') +
-          (items.length
-            ? '<table class="lines"><caption class="visually-hidden">Items on ' + esc(dayDate(d.date)) + '</caption>' +
-              '<thead class="visually-hidden"><tr><th scope="col">Item</th><th scope="col">Price</th></tr></thead><tbody>' +
-              items.map((it) =>
-                '<tr><th scope="row"><span class="line-name">' + esc(it.name) + '</span>' +
-                (it.qty ? '<span class="line-qty">' + esc(it.qty) + '</span>' : '') + '</th>' +
-                '<td class="fig">' + money(it.price) + '</td></tr>').join('') +
-              '</tbody></table>'
-            : '') +
-        '</div></section>';
+          '<table class="lines"><caption class="visually-hidden">Items on ' + esc(dayDate(d.date)) + '</caption>' +
+          '<thead class="visually-hidden"><tr><th scope="col">Item</th><th scope="col">Price</th></tr></thead><tbody>' +
+          d.items.map((it) =>
+            '<tr><th scope="row"><span class="line-name">' + esc(it.name) + '</span>' +
+            (it.qty ? '<span class="line-qty">' + esc(it.qty) + '</span>' : '') + '</th>' +
+            '<td class="fig">' + money(it.price) + '</td></tr>').join('') +
+          '</tbody></table></section>';
       }).join('') +
-      (anyProposed && e.disclaimer ? '<p class="note">' + esc(e.disclaimer) + '</p>' : '') +
     '</section>';
   }
 
@@ -350,7 +329,7 @@
         '<section class="stage" aria-labelledby="h-stage-' + c.id + '">' +
           '<h3 class="stage-label" id="h-stage-' + c.id + '">' + esc(c.label) + '</h3>' +
           (c.items.length
-            ? '<ul class="stage-list">' + c.items.map((it) => '<li>' + esc(it.name) +
+            ? '<ul class="stage-list" role="list">' + c.items.map((it) => '<li>' + esc(it.name) +
                 (it.tag ? '<span class="incl-tag"> · ' + esc(it.tag) + '</span>' : '') + '</li>').join('') + '</ul>'
             : '<p class="stage-empty">' + emptyWords(e, split, c) + '</p>') +
         '</section>').join('') +
@@ -365,7 +344,7 @@
     return '<section class="block" aria-labelledby="h-incl">' + sectionHead('h-incl', 'Also included') +
       '<div class="incl">' + secs.map((s) =>
         '<div class="incl-group"><h3 class="incl-label">' + esc(s.label) + '</h3>' +
-        '<ul>' + s.items.map((it) => '<li>' + esc(it.name) +
+        '<ul role="list">' + s.items.map((it) => '<li>' + esc(it.name) +
           (it.tag ? '<span class="incl-tag"> · ' + esc(it.tag) + '</span>' : '') + '</li>').join('') + '</ul></div>').join('') +
       '</div></section>';
   }
@@ -373,7 +352,7 @@
   function investment(e) {
     const t = e.totals || {};
     const taxed = t.treatment === 'taxable' && t.gst > 0;
-    return '<section class="block" aria-labelledby="h-total">' + sectionHead('h-total', 'Production total') +
+    return '<section class="block" aria-labelledby="h-total">' + sectionHead('h-total', 'Your investment') +
       (taxed
         ? '<dl class="sums"><div><dt>Subtotal</dt><dd class="fig">' + money(t.exGst) + '</dd></div>' +
           '<div><dt>GST</dt><dd class="fig">' + money(t.gst) + '</dd></div></dl>'
@@ -398,9 +377,15 @@
           '<button type="button" class="btn btn-primary" data-act="accept" id="accept-main">Accept quote</button>' +
           (e.faqUrl ? '<p class="panel-aside"><a href="' + esc(e.faqUrl) + '" target="_blank" rel="noopener">Questions about the agreement? Read our FAQ<span class="visually-hidden"> (opens in a new tab)</span></a></p>' : '') +
         '</section>';
-      case 'taken':
+      case 'taken': {
+        // One taken date, or more than one: the words follow the count.
+        const gone = (e.days || []).filter((d) => d && d.unavailable).length;
         return notice('Some proposed dates are no longer available',
-          'Another booking has taken one of the proposed dates, marked above. We’ll send you an updated quote with new dates.');
+          (gone > 1
+            ? 'Other bookings have taken ' + gone + ' of the proposed dates, marked above.'
+            : 'Another booking has taken one of the proposed dates, marked above.') +
+          ' We’ll send you an updated quote with new dates.');
+      }
       case 'expired':
         return notice('This quote has expired',
           'It was valid until ' + esc(longDate(e.validUntil)) + '. Contact ' + contact + ' and we’ll send you an updated one.');
@@ -656,8 +641,8 @@
     const bill = v.invoiceKind !== 'deposit';
     doc.innerHTML = invoiceHead(v) + voidNotice(v) +
       (bill
-        ? deliverables(v) + days(v) + included(v) + extras(v)
-        : depositSummary(v) + days(v, 'Production days booked')) +
+        ? deliverables(v) + dateStrip(v) + pricedDays(v) + included(v) + extras(v)
+        : depositSummary(v) + dateStrip(v, 'Production days booked')) +
       invoiceTotal(v) + slip(v) + footer(v);
     doc.removeAttribute('aria-busy');
     document.title = (v.number ? v.number + ' — ' : '') + (v.taxInvoice ? 'Tax invoice' : 'Invoice') + ' — LSC Creative';

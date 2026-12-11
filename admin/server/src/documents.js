@@ -204,7 +204,7 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const STATUS_WORD = { confirmed: 'Confirmed', pencilled: 'Pencilled', proposed: 'Proposed' };
+  const STATUS_WORD = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed' };
 
   /* The client PDF's words for a day (server/src/pdf.js dayDate, dayTimes,
      STATUS_WORD), restated here because this file loads in the browser too and

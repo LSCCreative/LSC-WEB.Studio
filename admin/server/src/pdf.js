@@ -255,11 +255,14 @@ function whatGoesInHtml(serviceItems, estimate) {
   return '<div style="margin-bottom:28px"><div class="sh">What Goes Into This Project</div>' + serviceItems + '</div>';
 }
 
+/* The priced items of each day, a plain list. An invoice prints it under the
+   date strip, so a day with nothing priced is left off and the status is the
+   strip's to say (quote-stages task 4). */
 function productionDaysHtml(estimate, pricing) {
-  const days = daysWithItems(estimate, pricing);
+  const days = daysWithItems(estimate, pricing).filter(({ items }) => items.length);
   if (!days.length) return '';
   const body = days.map(({ day, items }) => {
-    const meta = [STATUS_WORD[day.status] || 'Proposed', dayTimes(day)].filter(Boolean).join(' &middot; ');
+    const meta = dayTimes(day);
     return '<div style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #f0f0f0">' +
       '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:5px">' +
         '<div style="font-size:8pt;text-transform:uppercase;letter-spacing:.1em;color:#B85444;font-weight:700">' + esc(dayDate(day.date)) + '</div>' +
@@ -271,7 +274,7 @@ function productionDaysHtml(estimate, pricing) {
       ).join('') +
     '</div>';
   }).join('');
-  return '<div style="margin-bottom:28px"><div class="sh">Production Days</div>' + body + '</div>';
+  return '<div style="margin-bottom:28px"><div class="sh">Priced Items by Day</div>' + body + '</div>';
 }
 
 /* ── The quote's own layout (quote-stages task 3) ────────────────────────────
@@ -288,7 +291,7 @@ const STATUS_KEY_WORD = { confirmed: 'Confirmed', pencilled: 'Held', proposed: '
 const STATUS_STYLE = {
   confirmed: 'background:#181818;color:#fff;border:1px solid #181818',
   pencilled: 'background:#fff;color:#181818;border:1px solid #181818',
-  proposed: 'background:#fff;color:#555;border:1px dashed #888',
+  proposed: 'background:#fff;color:#181818;border:1.5px dashed #181818',
   gone: 'background:#fff;color:#8C4832;border:1px dashed #8C4832',
 };
 
@@ -308,7 +311,7 @@ function bookedAmount(list) {
   return [...sums].map(([unit, n]) => qtyText(Math.round(n * 100) / 100, unit)).join(' + ');
 }
 
-function dateStripHtml(estimate) {
+function dateStripHtml(estimate, heading) {
   const days = (estimate.days || []).filter((d) => d && d.id);
   if (!days.length) return '';
   const cards = days.map((day) => {
@@ -329,12 +332,20 @@ function dateStripHtml(estimate) {
       '<div style="font-size:8pt">' + (esc(dayTimes(day)).replace(' (ends next day)', '<br>(ends next day)') || 'Times TBC') + '</div>' +
       '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.08em;margin-top:3px;font-weight:700">' + STATUS_KEY_WORD[st] + '</div></div>';
   }).join('');
+  // The key: one swatch and word per style on this quote, in the page's order.
+  const seen = new Set(days.map((d) => (dayGone(d) ? 'gone' : STATUS_STYLE[d.status] ? d.status : 'proposed')));
+  const key = '<div style="margin:2px 0 10px;font-size:8pt;color:#555">' +
+    ['confirmed', 'pencilled', 'proposed', 'gone'].filter((k) => seen.has(k)).map((k) =>
+      '<span style="display:inline-block;margin-right:16px;white-space:nowrap">' +
+        '<span style="display:inline-block;vertical-align:-1px;width:14px;height:10px;margin-right:6px;' +
+          STATUS_STYLE[k].replace(/color:#[0-9A-Fa-f]+;?/, '') + '"></span>' + STATUS_KEY_WORD[k] + '</span>').join('') +
+    '</div>';
   const stillProposed = days.some((d) => d.status === 'proposed' && !dayGone(d));
   const disclaimer = estimate.proposedNote !== false && stillProposed
     ? '<div style="margin-top:4px;padding:10px 14px;background:#f7f7f7;border-left:3px solid #B85444;font-size:9pt;color:#555;line-height:1.5">' +
       PROPOSED_DISCLAIMER + '</div>'
     : '';
-  return '<div style="margin-bottom:28px"><div class="sh">Production Days</div>' + cards + disclaimer + '</div>';
+  return '<div style="margin-bottom:28px"><div class="sh">' + (heading || 'Production Days') + '</div>' + cards + key + disclaimer + '</div>';
 }
 
 function stagesHtml(estimate, pricing) {
@@ -545,6 +556,7 @@ function buildInvoiceHtml(estimate, pricing, settings) {
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' + PDF_STYLE + '</style></head>' + INVOICE_BODY +
     invoiceHeadHtml(business, title, estimate.invoiceNumber, [estimate.date || ''], estimate) +
     deliverablesTableHtml(estimate.activeRows) +
+    dateStripHtml({ ...estimate, proposedNote: false }) +
     productionDaysHtml(estimate, pricing) +
     whatGoesInHtml(serviceItems, estimate) +
     '<div style="margin-bottom:0"><div class="sh">Invoice Total</div>' +
@@ -640,22 +652,6 @@ function invoiceSummaryRows(doc, treatment) {
     (final ? row(lessDepositLabel(doc.less), minus((t.deposit || {}).totalIncGst)) : '');
 }
 
-/* The production days booked, as the deposit lists them (D37): the date
-   (or "Day N — date TBC", D9), its status and times. No items or prices:
-   the accepted estimate is the itemised document. */
-function bookedDaysHtml(estimate) {
-  const days = (estimate.days || []).filter((d) => d && d.id);
-  if (!days.length) return '';
-  return '<div style="margin-bottom:28px"><div class="sh">Production Days Booked</div>' +
-    days.map((day, i) => {
-      const meta = [STATUS_WORD[day.status] || 'Proposed', dayTimes(day)].filter(Boolean).join(' &middot; ');
-      const when = /^\d{4}-\d{2}-\d{2}$/.test(String(day.date || '')) ? dayDate(day.date) : 'Day ' + (i + 1) + ' — date TBC';
-      return '<div style="display:flex;justify-content:space-between;gap:16px;font-size:10.5pt;padding:6px 0;border-bottom:1px solid #f0f0f0">' +
-        '<span style="font-weight:600;color:#181818">' + esc(when) + '</span>' +
-        '<span style="font-size:9pt;color:#555;white-space:nowrap">' + meta + '</span></div>';
-    }).join('') + '</div>';
-}
-
 /* The deposit (D37): a summary, not an itemised bill. */
 function depositBodyHtml(doc, treatment) {
   const estimate = doc.estimate || {};
@@ -669,7 +665,7 @@ function depositBodyHtml(doc, treatment) {
         '<span style="color:#555">Quote total' + inc + '</span>' +
         '<span style="font-weight:700;color:#181818">' + fmt((estimate.totals || job).totalIncGst) + '</span></div>' +
     '</div>' +
-    bookedDaysHtml(estimate) +
+    dateStripHtml({ ...estimate, proposedNote: false }, 'Production Days Booked') +
     '<div style="margin-bottom:0"><div class="sh">Deposit Due</div>' +
       totalsBoxHtml('Deposit Due', doc.totals, treatment);
 }
@@ -683,6 +679,7 @@ function billBodyHtml(doc, pricing, treatment) {
   const t = doc.totals || {};
   const final = doc.kind === 'final';
   return deliverablesTableHtml(estimate.activeRows) +
+    dateStripHtml({ ...estimate, proposedNote: false }) +
     productionDaysHtml(estimate, pricing) +
     whatGoesInHtml(serviceItems, estimate) +
     extrasHtml(doc.extras) +

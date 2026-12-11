@@ -1,10 +1,12 @@
 /* The client pages (production-booking stage E, D46, D50, D54, D57).
  *
  * A document on warm paper, in lsccreative.studio's own tokens, which are
- * tokens.css's light palette; nothing else from the app's CSS. The estimate's one bold move is the production days, set like
- * a call sheet: each date hangs in a left gutter, drawn large. The invoice's
- * is the payment slip: the bank details behind a tear-off rule, as on a paper
- * invoice, set large enough to type from. Everything else stays quiet:
+ * tokens.css's light palette; nothing else from the app's CSS. The quote's
+ * one bold move is the date strip: a row of date cards under the title, each
+ * card's fill and edge saying its status (solid, outlined, dashed) before a
+ * word is read (quote-stages). The invoice's is the payment slip: the bank
+ * details behind a tear-off rule, as on a paper invoice, set large enough to
+ * type from. Everything else stays quiet:
  * sentence-case headings over a rule, figures in mono on the right, terra
  * spent once on the masthead rule and once on the button.
  *
@@ -49,7 +51,6 @@
   --mono: var(--font-family-mono);
 
   --measure: 680px;
-  --gutter: 76px;        /* the date column */
   --radius: var(--radius-md);
 }
 
@@ -302,7 +303,6 @@ a:hover { color: var(--ink); }
 
 /* Solid / outlined / dashed. The words repeat it, so colour is never the cue. */
 .dcard-confirmed { background: var(--ink); color: var(--paper); }
-.dcard-pencilled { border-style: solid; }
 .dcard-proposed { border-style: dashed; }
 .dcard-gone { border-color: var(--terra-dk); border-style: dashed; color: var(--muted); }
 .dcard-gone .dcard-num,
@@ -329,44 +329,13 @@ a:hover { color: var(--ink); }
   .dcard { flex: 0 0 116px; }
 }
 
-/* ── Production days: the call sheet ──────────────────────────────────────── */
+/* ── An invoice's priced items, by day (under its date strip) ─────────────── */
 
 .day {
-  display: grid;
-  grid-template-columns: var(--gutter) 1fr;
-  column-gap: 16px;
   padding: 22px 0 20px;
   border-bottom: 1px solid var(--hair);
 }
 
-.day-when {
-  display: grid;
-  grid-template-columns: auto;
-  align-content: start;
-  line-height: 1;
-}
-.day-num {
-  font-weight: 700;
-  font-size: 52px;
-  letter-spacing: -0.04em;
-  line-height: 0.86;
-  font-variant-numeric: lining-nums;
-}
-.day-num.day-tbc { font-size: 26px; letter-spacing: 0; line-height: 1.1; }
-.day-wd, .day-mo {
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 6px;
-}
-.day-mo { margin-top: 1px; }
-
-.day-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-}
 .day-date {
   font-weight: 700;
   font-size: 17px;
@@ -401,29 +370,6 @@ a:hover { color: var(--ink); }
   font-size: 13px;
   color: var(--muted);
 }
-
-/* Status is always a word (D63); the fill and edge only repeat it. */
-.chip {
-  display: inline-block;
-  padding: 3px 8px 2px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 1.4;
-  border: 1.5px solid var(--ink);
-  white-space: nowrap;
-}
-.chip-confirmed { background: var(--ink); color: var(--paper); }
-.chip-pencilled {
-  background: repeating-linear-gradient(135deg, rgba(14, 14, 14, 0.13) 0 2px, transparent 2px 6px), var(--paper);
-}
-.chip-proposed { border-style: dashed; }
-.chip-gone { border-color: var(--terra-dk); color: var(--terra-dk); }
-
-/* Muted, not faded: an opacity would take the text under 4.5:1. */
-.day.is-gone .day-num,
-.day.is-gone .lines,
-.day.is-gone .line-qty { color: var(--muted); }
-.day.is-gone .day-date { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 
 .note {
   margin-top: 18px;
@@ -964,12 +910,9 @@ a:hover { color: var(--ink); }
 /* ── Wider screens: the same column, more air ─────────────────────────────── */
 
 @media (min-width: 768px) {
-  :root { --gutter: 96px; }
   #doc { padding: 56px 20px 88px; }
   .title { margin-top: 64px; }
   .block { margin-top: 72px; }
-  .day { column-gap: 20px; }
-  .day-num { font-size: 64px; }
   .panel { padding: 32px 32px 30px; }
   .perf { margin-top: 72px; }
 }

@@ -273,6 +273,17 @@ test('client PDF: the date strip uses the client page\'s status words (Held for 
   assert.doesNotMatch(html.slice(0, html.indexOf('How We&rsquo;ll Make It')), /Pencilled/);
 });
 
+test('client PDF: a key under the date cards names each style on this quote, as the page does', () => {
+  const html = buildEstimateHtml(ALL_ON_DAYS(), DAY_PRICING, {});
+  const strip = html.slice(html.indexOf('Production Days'), html.indexOf('How We&rsquo;ll Make It'));
+  const key = strip.slice(strip.lastIndexOf('<div style="margin:2px 0 10px'));
+  assert.deepEqual([...key.matchAll(/<\/span>(Confirmed|Held|Proposed|No longer available)<\/span>/g)].map((m) => m[1]),
+    ['Confirmed', 'Held', 'Proposed']);
+  // A proposed card is drawn in ink, dashed: suggested, not greyed out.
+  assert.match(strip, /color:#181818;border:1\.5px dashed #181818/);
+  assert.doesNotMatch(strip, /dashed #888/);
+});
+
 test('client PDF: an overnight day keeps its times inside the card', () => {
   const night = { id: 'd_n', date: '2026-10-16', status: 'confirmed', startTime: '18:00', endTime: '02:00' };
   const est = bookedEstimate({ rows: { prod: [cap({ dayId: 'd_n' })] }, days: [night] });
@@ -643,7 +654,9 @@ test('invoice PDF: the deposit is a summary — the %, the estimate total, the d
   // An invoice's estimate was accepted, so a dated day reads Confirmed
   // whatever the snapshot says (a signed estimate is billed as sent, when it
   // was pencilled); Date TBC stays as it was.
-  assert.match(html, /Production Days Booked.*Friday 2 October 2026.*Confirmed &middot; 9:00am–7:00pm.*Day 2 — date TBC.*Proposed/s);
+  // The date strip (quote-stages task 4): a card per day, nothing priced.
+  assert.match(html, /Production Days Booked.*>Fri<\/div>.*>2<\/div>.*>Oct<\/div>.*9:00am–7:00pm.*Confirmed.*>Date<\/div>.*>TBC<\/div>.*Times TBC.*Proposed/s);
+  assert.doesNotMatch(html, /Priced Items by Day|proposed dates/i);
   assert.match(html, /Subtotal \(ex GST\).*\$1,260\.00.*GST.*\$126\.00.*Deposit Due.*\$1,386\.00/s);
   // No itemised lines: the accepted estimate is the itemised document.
   assert.doesNotMatch(html, /Video Capture|Video Editor|Extras|Less deposit/);
@@ -658,6 +671,9 @@ test('invoice PDF: the final is the job, plus extras, less the deposit paid, the
   assert.match(html, /TAX INVOICE <span style="color:#B85444">INV-T20-F<\/span>/);
   // The accepted estimate's items as the client saw them, then the extras priced.
   assert.match(html, /Friday 2 October 2026.*Video Capture.*1 full day.*\$1,120\.00/s);
+  // The strip comes first, then each day's priced items as a plain list.
+  assert.match(html, /Production Days<\/div>.*>Fri<\/div>.*Confirmed.*Priced Items by Day.*Friday 2 October 2026/s);
+  assert.doesNotMatch(html, /proposed dates/i);
   assert.match(html, /What Goes Into This Project.*Video Editor — Offline/s);
   assert.match(html, /<div class="sh">Extras<\/div>.*Overtime — per hour <span[^>]*>&middot; 2 hours<\/span><\/span><span[^>]*>\$420\.00/s);
   const order = ['Quote total', '$2,772.00', 'Extras', '$462.00', 'Total', '$3,234.00',
