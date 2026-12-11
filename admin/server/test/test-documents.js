@@ -152,12 +152,12 @@ test('every field has a value, in the words the client PDF uses', () => {
   ].join('\n'));
 });
 
-test('a day reads as it does on the client PDF', () => {
+test('a day reads as it does on the client invoice PDF', () => {
   const estimate = {
     upid: 'B210', name: 'Spring campaign', date: '2026-10-04', client: PROJECT.client, activeRows: {},
     totals: { totalIncGst: 0 }, days: [{ id: 'd1', date: '2026-10-16', status: 'pencilled', startTime: '18:00', endTime: '02:00' }],
   };
-  const html = buildEstimateHtml(estimate, { labourSections: [] }, {});
+  const html = buildEstimateHtml({ ...estimate, docType: 'invoice', invoiceNumber: 'INV-1' }, { labourSections: [] }, {});
   const line = agreementValues({ days: estimate.days }).production_days;
   const [date, word, times] = line.split(' · ');
   assert.ok(html.includes(date), 'the PDF prints the date as ' + date);

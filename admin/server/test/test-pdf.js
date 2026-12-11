@@ -215,34 +215,49 @@ const moneyIn = (html) => [...html.matchAll(/\$([\d,]+\.\d\d)/g)].map((m) => Mat
 const SURCHARGE_WORDS = /surcharge|weekend|after hours|short notice|holiday rate|standard rate|&times;|×|Cost Breakdown|Subcontractor/i;
 const INTERNAL_WORDS = /floor|minimum job|set-aside|set aside|take-home|take home|overhead|markup|mark-up|Subcontractor/i;
 
-test('client PDF: production days by date with status and times, items at their folded prices', () => {
+test('client PDF: a date strip with status and times, nothing priced; production items head the Production column', () => {
   const est = ALL_ON_DAYS();
   const html = buildEstimateHtml(est, DAY_PRICING, {});
   assert.match(html, /Production Days/);
-  assert.match(html, /Saturday 3 October 2026.*Confirmed &middot; 1:00pm–9:00pm.*Video Capture.*1 full day.*\$3,360\.00/s);
+  assert.match(html, />Sat<.*>3<.*>Oct<.*1:00pm–9:00pm.*Confirmed/s);
   // Friday 9–7 holds a full day, which covers 9–5: short notice only.
-  assert.match(html, /Friday 2 October 2026.*Pencilled &middot; 9:00am–7:00pm.*\$2,240\.00/s);
-  assert.match(html, /Date TBC.*Proposed.*Drone.*1 half day.*\$1,200\.00/s);
+  assert.match(html, />Fri<.*>2<.*>Oct<.*9:00am–7:00pm.*Held/s);
+  assert.match(html, />Date<.*>TBC<.*Times TBC.*Proposed/s);
   // Days print in the estimate's own order (the editor saves them by date, TBC last).
-  assert.ok(html.indexOf('Saturday 3 October') < html.indexOf('Friday 2 October'));
-  // Each item is listed once: under its day, not again under the services.
-  assert.equal(html.match(/Video Capture/g).length, 2);
+  assert.ok(html.indexOf('>Sat<') < html.indexOf('>Fri<'));
+  // The page's order: dates, stages, then the total.
+  assert.ok(html.indexOf('Production Days') < html.indexOf('How We&rsquo;ll Make It'));
+  assert.ok(html.indexOf('How We&rsquo;ll Make It') < html.indexOf('Your Investment'));
+  // Each item is listed once, in Production; no per-day prices.
+  assert.equal(html.match(/Video Capture/g).length, 1);
+  assert.deepEqual(moneyIn(html.slice(0, html.indexOf('Your Investment'))), []);
   assert.doesNotMatch(html, /What Goes Into This Project/);
 });
 
-test('client PDF: the folded prices add up to the total', () => {
+test('client PDF: the date strip uses the client page\'s status words (Held for a pencilled day)', () => {
+  const html = buildEstimateHtml(ALL_ON_DAYS(), DAY_PRICING, {});
+  assert.match(html, />Held</);
+  assert.doesNotMatch(html.slice(0, html.indexOf('How We&rsquo;ll Make It')), /Pencilled/);
+});
+
+test('client PDF: an overnight day keeps its times inside the card', () => {
+  const night = { id: 'd_n', date: '2026-10-16', status: 'confirmed', startTime: '18:00', endTime: '02:00' };
+  const est = bookedEstimate({ rows: { prod: [cap({ dayId: 'd_n' })] }, days: [night] });
+  const html = buildEstimateHtml(est, DAY_PRICING, {});
+  assert.ok(html.includes('6:00pm–2:00am<br>(ends next day)'));
+  assert.match(html, /min-height:104px[^"]*break-inside:avoid/);
+});
+
+test('client PDF: the total carries the folded prices', () => {
   const est = ALL_ON_DAYS();
   const html = buildEstimateHtml(est, DAY_PRICING, {});
-  const days = html.slice(html.indexOf('Production Days'), html.indexOf('Your Investment'));
-  const lines = moneyIn(days);
-  assert.deepEqual(lines, [336000, 224000, 120000]);
-  assert.equal(lines.reduce((a, b) => a + b, 0), Math.round(est.totals.totalIncGst * 100));
+  assert.equal(est.totals.totalIncGst, 6800);
   assert.match(html, /Total Investment.*\$6,800\.00/s);
 
   // On a GST-exclusive card they add up to the ex-GST subtotal shown above GST.
   const ex = bookedEstimate({ rows: { prod: [cap({ dayId: 'd_sat' })] }, days: [SAT], settings: EXCL });
   const exHtml = buildEstimateHtml(ex, DAY_PRICING, {});
-  assert.match(exHtml, /Production Days.*\$1,680\.00.*Subtotal \(ex GST\).*\$1,680\.00.*GST.*\$168\.00.*\$1,848\.00/s);
+  assert.match(exHtml, /Subtotal \(ex GST\).*\$1,680\.00.*GST.*\$168\.00.*\$1,848\.00/s);
 });
 
 test('client PDF: no surcharge wording, and the owner\'s clash note stays off it', () => {
@@ -251,7 +266,7 @@ test('client PDF: no surcharge wording, and the owner\'s clash note stays off it
     for (const docType of ['estimate', 'invoice']) {
       const html = buildEstimateHtml({ ...est, docType, invoiceNumber: 'INV-1' }, DAY_PRICING, {});
       assert.doesNotMatch(html, SURCHARGE_WORDS, mode + ' ' + docType);
-      assert.match(html, /Saturday 3 October 2026/);
+      assert.match(html, docType === 'invoice' ? /Saturday 3 October 2026/ : />Sat<.*>3<.*>Oct</s);
     }
   }
 });
@@ -270,12 +285,13 @@ test('client PDF: the proposed-dates disclaimer prints only on a quote with a pr
 test('client PDF: unassigned production lines and an estimate with no days print as before', () => {
   const mixed = bookedEstimate({ rows: { prod: [cap({ dayId: 'd_sat' }), cap({ name: 'Interview Setup' })] }, days: [SAT] });
   const html = buildEstimateHtml(mixed, DAY_PRICING, {});
-  assert.match(html, /Production Days.*Video Capture.*What Goes Into This Project.*Production.*Interview Setup/s);
-  assert.doesNotMatch(html.slice(html.indexOf('What Goes Into')), /Video Capture/);
+  // Day items first, then the off-day ones, in one Production column.
+  assert.match(html, /How We&rsquo;ll Make It.*Production.*Video Capture.*Interview Setup/s);
+  assert.equal(html.match(/Video Capture/g).length, 1);
 
   const plain = buildEstimateHtml({ ...QUOTE, days: [] }, PRICING, {});
   assert.doesNotMatch(plain, /Production Days/);
-  assert.match(plain, /What Goes Into This Project.*Video Capture/s);
+  assert.match(plain, /How We&rsquo;ll Make It.*Video Capture/s);
   assert.equal(plain, buildEstimateHtml(QUOTE, PRICING, {})); // no `days` reads as none
 });
 
@@ -349,7 +365,7 @@ test('client PDF and Cost Breakdown: a zero-quantity item is left off, a charged
   });
   const html = buildEstimateHtml(est, DAY_PRICING, {});
   assert.doesNotMatch(html, /Drone/);
-  assert.match(html, /Handover.*\$225\.00/s); // its custom $150, at the weekend rate
+  assert.match(html, /Handover/); // charged by its custom amount, so it stays
   assert.doesNotMatch(buildCostBreakdownHtml(est, DAY_PRICING, {}), /Drone/);
 });
 
@@ -506,7 +522,7 @@ test('client PDF: an edit line prints its deliverable\'s current name, and a tag
       edit('Sound Mix'),
     ],
   });
-  const tag = (name) => '<span style="font-weight:400;color:#888">&middot; ' + name + '</span>';
+  const tag = (name) => '<span style="color:#888">&middot; ' + name + '</span>';
   const html = buildEstimateHtml({ ...QUOTE, activeRows: rows('Brand Story') }, DAY_PRICING, {});
   assert.ok(html.includes('A-Roll Offline Edit ' + tag('Brand Story') + '</div>'));
   assert.ok(html.includes('>Project Setup</div>'));
@@ -530,10 +546,10 @@ test('client PDF: travel, crew and gear on a day stay in their own blocks; Produ
     days: [SAT],
   });
   const html = buildEstimateHtml(est, DAY_PRICING, {});
-  const days = html.slice(html.indexOf('Production Days'), html.indexOf('What Goes Into This Project'));
-  assert.match(days, /Video Capture/);
+  const days = html.slice(html.indexOf('Production Days'), html.indexOf('How We&rsquo;ll Make It'));
+  assert.match(days, /Sat/);
   assert.doesNotMatch(days, /Crew Meals|Gaffer|Cine zoom kit/);
-  const services = html.slice(html.indexOf('What Goes Into This Project'));
+  const services = html.slice(html.indexOf('Also Included'));
   assert.match(services, /Equipment Hire.*Cine zoom kit.*Travel &amp; Accommodation.*Crew Meals.*External Crew &amp; Contracts.*Gaffer/s);
   assert.doesNotMatch(services, /Video Capture/);
   // Only the production line is surcharged: $1,680 + 90 + 600 + 150.
