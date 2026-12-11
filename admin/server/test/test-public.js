@@ -408,6 +408,42 @@ test('the client\'s PDF shows the days as their page does: a taken date, then al
   assert.match(html, />Confirmed<.*>Confirmed</s);
 });
 
+test('the owner\'s PDF of the sent version, and the client\'s when expired or declined, print the days the page shows', async () => {
+  const url = await signer();
+  const a = await shoot();
+  const { token } = await sent(a);
+  const pdf = async () => Buffer.from(await (await fetch(`${url}/public/estimates/${token}/pdf`)).arrayBuffer()).toString();
+  const other = await shoot({ days: [day('d_other3', a.days[1].date, 'confirmed')], activeRows: { prod: [capture('d_other3')] } });
+  // The owner's download of the version the client has marks the taken date too.
+  const { ownerQuoteDays, quoteDates } = require('../src/public');
+  const { loadEstimate } = require('../src/estimate');
+  const { readDays } = require('../src/days');
+  const row = db.prepare('SELECT * FROM estimates WHERE id = ?').get(a.id);
+  const dates = quoteDates(db, a.id, today, 30);
+  assert.equal(dates.version, 1);
+  const printed = ownerQuoteDays(db, a.id, loadEstimate(row, readDays(db, row.id)), dates, today);
+  assert.deepEqual(printed.days.map((d) => Boolean(d.unavailable)), [false, true]);
+  // Expired: the page still marks the taken date, and so does the PDF.
+  today = '2026-11-04';
+  assert.match(await pdf(), /No longer available/);
+  today = '2026-10-04';
+  // Declined: the page shows the days as sent, and so does the PDF.
+  await act(a.projectId, 'decline');
+  assert.equal((await pub(token)).body.estimate.state, 'declined');
+  assert.doesNotMatch(await pdf(), /No longer available/);
+  await act(other.projectId, 'decline');
+});
+
+test('an off-day production line carries how much it books in the client view; a day line never a price', async () => {
+  const a = await shoot({ activeRows: { prod: [capture(null)] } });
+  const { token } = await sent(a);
+  const e = (await pub(token)).body.estimate;
+  const prod = e.sections.find((x) => x.stage === 'prod');
+  assert.ok(prod, 'an off-day production section');
+  assert.deepEqual(prod.items.map((i) => Object.keys(i).sort()), [['name', 'qty', 'tag']]);
+  assert.match(prod.items[0].qty, /^\d+(\.\d+)? (hour|full day|half day|unit|day)s?$/);
+});
+
 test('a version frozen before D103 shows today\'s proposed-dates wording', async () => {
   const est = await shoot();
   const { token } = await sent(est);

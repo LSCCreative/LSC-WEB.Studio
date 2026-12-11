@@ -223,3 +223,22 @@ test('the key and the held card say the same word', async () => {
   assert.match(html, /class="dcard-status">Held<\/span>/);
   assert.match(html, /key-pencilled" aria-hidden="true"><\/span>Held<\/span>/);
 });
+
+test('a service on the days and off them is listed once, with both amounts', async () => {
+  const { cols } = read(await draw(base({
+    days: [{ date: '2027-03-06', status: 'confirmed', items: [{ name: 'Video Capture', qty: '1 full day' }] }],
+    sections: [{ label: 'Production', stage: 'prod', items: [
+      { name: 'Video Capture', tag: '', qty: '2 hours' },
+      { name: 'Photo Capture', tag: '', qty: '4 hours' },
+      { name: 'Colour consult', tag: '' },
+    ] }],
+  })));
+  assert.deepEqual(cols[1], ['prod', 'Production', ['Video Capture · 1 full day + 2 hours', 'Photo Capture · 4 hours', 'Colour consult']]);
+});
+
+test('the page reads quantities in the same unit words the PDF writes them in', () => {
+  const m = /const UNIT_WORDS = (\{[\s\S]*?\});/.exec(SCRIPT);
+  assert.ok(m, 'c.js has its UNIT_WORDS');
+  const page = vm.runInNewContext('(' + m[1] + ')');
+  assert.deepEqual(JSON.parse(JSON.stringify(page)), require('../src/pdf').UNIT_WORDS);
+});

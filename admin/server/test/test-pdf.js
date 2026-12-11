@@ -242,6 +242,17 @@ test('client PDF: Production says how much the days book of each item, never a p
   assert.deepEqual(moneyIn(html.slice(0, html.indexOf('Your Investment'))), []);
 });
 
+test('client PDF: a service on the days and off them is listed once, with both amounts', () => {
+  const est = bookedEstimate({
+    rows: { prod: [cap({ dayId: 'd_sat' }), cap({ dayId: 'd_fri' }), cap(), cap({ name: 'Drone', mu: 600, dayUnit: 'half', hoursPerUnit: 4 })] },
+    days: [SAT, FRI],
+  });
+  const html = buildEstimateHtml(est, DAY_PRICING, {});
+  assert.equal(html.match(/Video Capture/g).length, 1);
+  assert.match(html, /Video Capture <span[^>]*>&middot; 3 full days<\/span>/);
+  assert.match(html, /Drone <span[^>]*>&middot; 1 half day<\/span>/, 'an off-day line shows its own amount');
+});
+
 test('client PDF: a taken day reads "No longer available" and leaves Production; an accepted quote drops the proposed note', () => {
   const est = ALL_ON_DAYS();
   const taken = { ...est, days: est.days.map((d) => (d.id === 'd_tbc' ? { ...d, unavailable: true } : d)) };
