@@ -135,7 +135,7 @@ function registerPublicRoutes(app, db, opts = {}) {
   });
 
   app.get('/public/estimates/:token/pdf', rateLimit(limits.pdf), async (req, res, next) => {
-    const src = publicPdfSource(db, req.params.token);
+    const src = publicPdfSource(db, req.params.token, today());
     if (!src) return notFound(res);
     let buffer;
     try {

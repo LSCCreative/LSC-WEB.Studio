@@ -388,6 +388,26 @@ test('the client\'s PDF is a quote: QUOTE and the UPID, its version, and the pag
   assert.doesNotMatch(html, /estimate|30 days/i);
 });
 
+test('the client\'s PDF shows the days as their page does: a taken date, then all confirmed once accepted', async () => {
+  const url = await signer();
+  const a = await shoot();
+  const { token } = await sent(a);
+  const pdf = async () => Buffer.from(await (await fetch(`${url}/public/estimates/${token}/pdf`)).arrayBuffer()).toString();
+  let html = await pdf();
+  assert.match(html, /not locked in/, 'sent with a proposed day');
+  // Another project confirms the proposed day's date.
+  const other = await shoot({ days: [day('d_other2', a.days[1].date, 'confirmed')], activeRows: { prod: [capture('d_other2')] } });
+  html = await pdf();
+  assert.match(html, /No longer available/);
+  assert.doesNotMatch(html, /not locked in/, 'the only proposed day is gone');
+  await act(other.projectId, 'decline');
+  // Accepted: every dated day reads Confirmed, and the proposed note goes.
+  assert.equal((await act(a.projectId, 'accept', { invoicing: 'single' })).status, 200);
+  html = await pdf();
+  assert.doesNotMatch(html, />Proposed<|>Held<|No longer available|not locked in/);
+  assert.match(html, />Confirmed<.*>Confirmed</s);
+});
+
 test('a version frozen before D103 shows today\'s proposed-dates wording', async () => {
   const est = await shoot();
   const { token } = await sent(est);

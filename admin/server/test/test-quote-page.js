@@ -103,7 +103,8 @@ test('a quote sent now: three columns by stage id, production listing every day 
   })));
   assert.deepEqual(cols, [
     ['preprod', 'Pre-Production', ['Pre-Production Meeting with Client']],
-    ['prod', 'Production', ['Video Capture', 'Drone Aerial Capture', 'Photo Capture']],
+    // Each day item once, with how much the days book of it (never a price).
+    ['prod', 'Production', ['Video Capture · 2 full days', 'Drone Aerial Capture · 2 hours', 'Photo Capture']],
     // The rate card's own name for the stage, as sent; the post line keeps its deliverable tag.
     ['post', 'Edit &amp; Finish', ['Video Editor — Longform Colour · Hero film']],
   ]);
@@ -121,7 +122,7 @@ test('an empty stage says so, and the three always draw', async () => {
   })));
   assert.deepEqual(cols, [
     ['preprod', 'Pre-Production', 'empty'],
-    ['prod', 'Production', ['Video Capture', 'Drone Aerial Capture']],
+    ['prod', 'Production', ['Video Capture · 2 full days', 'Drone Aerial Capture · 2 hours']],
     ['post', 'Post-Production', 'empty'],
   ]);
   assert.deepEqual(incl, ['Equipment Hire']);
@@ -140,7 +141,7 @@ test('a version frozen before stage ids: matched by label, production taken from
   })));
   assert.deepEqual(cols, [
     ['preprod', 'Pre Production', ['Pre-Production Development &amp; Admin']],
-    ['prod', 'Production', ['Video Capture', 'Drone Aerial Capture']],
+    ['prod', 'Production', ['Video Capture · 2 full days', 'Drone Aerial Capture · 2 hours']],
     ['post', 'Post-Production', ['Video Editor — Socials · Hero film']],
   ]);
   assert.deepEqual(incl, ['Archived Services', 'Travel &amp; Accommodation']);
@@ -180,7 +181,29 @@ test('a day the client can no longer book adds nothing to Production', async () 
     ],
     sections: [],
   })));
-  assert.deepEqual(cols[1], ['prod', 'Production', ['Video Capture']]);
+  assert.deepEqual(cols[1], ['prod', 'Production', ['Video Capture · 1 full day']]);
+});
+
+test('when every day has been taken, Production says so rather than "Not included"', async () => {
+  const html = await draw(base({
+    state: 'taken',
+    days: [{ date: '2027-03-08', status: 'proposed', unavailable: true, items: [{ name: 'Video Capture', qty: '1 full day' }] }],
+    sections: [],
+  }));
+  assert.match(html, /id="h-stage-prod">Production<\/h3><p class="stage-empty">Dates no longer available<\/p>/);
+});
+
+test('booked amounts add up by unit, mixed units side by side, and no figure is a price', async () => {
+  const { cols, html } = read(await draw(base({
+    days: [
+      { date: '2027-03-06', status: 'confirmed', items: [{ name: 'Video Capture', qty: '1 full day' }, { name: 'Photo Capture', qty: '1.5 hours' }] },
+      { date: '2027-03-07', status: 'confirmed', items: [{ name: 'Video Capture', qty: '1 half day' }, { name: 'Photo Capture', qty: '2.5 hours' }] },
+      { date: '2027-03-08', status: 'proposed', items: [{ name: 'Video Capture', qty: '1 full day' }] },
+    ],
+    sections: [],
+  })));
+  assert.deepEqual(cols[1], ['prod', 'Production', ['Video Capture · 2 full days + 1 half day', 'Photo Capture · 4 hours']]);
+  assert.doesNotMatch(html.slice(html.indexOf('id="h-stages"'), html.indexOf('id="h-total"')), /\$/);
 });
 
 test('an old view with a labour section no label matches never claims a stage is "Not included"', async () => {

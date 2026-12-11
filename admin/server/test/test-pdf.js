@@ -234,6 +234,28 @@ test('client PDF: a date strip with status and times, nothing priced; production
   assert.doesNotMatch(html, /What Goes Into This Project/);
 });
 
+test('client PDF: Production says how much the days book of each item, never a price', () => {
+  const html = buildEstimateHtml(ALL_ON_DAYS(), DAY_PRICING, {});
+  // Video Capture is a full day on Saturday and on Friday; the drone a half day on the TBC day.
+  assert.match(html, /Video Capture <span[^>]*>&middot; 2 full days<\/span>/);
+  assert.match(html, /Drone <span[^>]*>&middot; 1 half day<\/span>/);
+  assert.deepEqual(moneyIn(html.slice(0, html.indexOf('Your Investment'))), []);
+});
+
+test('client PDF: a taken day reads "No longer available" and leaves Production; an accepted quote drops the proposed note', () => {
+  const est = ALL_ON_DAYS();
+  const taken = { ...est, days: est.days.map((d) => (d.id === 'd_tbc' ? { ...d, unavailable: true } : d)) };
+  let html = buildEstimateHtml(taken, DAY_PRICING, {});
+  assert.match(html, /line-through[^>]*">TBC<.*No longer available/s);
+  assert.doesNotMatch(html, /Drone/, 'the taken day’s item is not part of the job');
+  assert.doesNotMatch(html, /not locked in/, 'no proposed day is left to warn about');
+  html = buildEstimateHtml({ ...est, proposedNote: false }, DAY_PRICING, {});
+  assert.match(html, /Proposed/, 'a TBC day stays proposed');
+  assert.doesNotMatch(html, /not locked in/);
+  const allGone = { ...est, days: est.days.map((d) => ({ ...d, unavailable: true })) };
+  assert.match(buildEstimateHtml(allGone, DAY_PRICING, {}), /Dates no longer available/);
+});
+
 test('client PDF: the date strip uses the client page\'s status words (Held for a pencilled day)', () => {
   const html = buildEstimateHtml(ALL_ON_DAYS(), DAY_PRICING, {});
   assert.match(html, />Held</);
