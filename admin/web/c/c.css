@@ -981,6 +981,9 @@ a:hover { color: var(--ink); }
 @media print {
   .panel, .skip, .foot .btn, .sign, .copy, .dock { display: none; }
   #doc, .has-dock #doc { padding: 0; }
+  /* A confirmed day is light type on a dark fill. Browsers leave fills off
+     paper unless told, which would print it white on white. */
+  .dcard-confirmed, .key-confirmed { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 /* ── The call sheet (trip-planner task 10) ────────────────────────────────────

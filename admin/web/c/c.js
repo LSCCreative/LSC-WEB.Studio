@@ -255,6 +255,31 @@
     { id: 'post', label: 'Post-Production' },
   ];
   const STAGE_OF_LABEL = { preproduction: 'preprod', production: 'prod', postproduction: 'post' };
+  /* How much of a service the days book, summed by unit ("2 full days",
+     "1 full day + 2 hours"), from each day item's quantity as the PDF words
+     it ("1 full day"). Never a price. A quantity it can't read is kept as is. */
+  const UNIT_WORDS = {
+    hour: ['hour', 'hours'], full: ['full day', 'full days'], half: ['half day', 'half days'],
+    unit: ['unit', 'units'], day: ['day', 'days'],
+  };
+  function bookedAmount(qtys) {
+    const sums = new Map();
+    const other = [];
+    qtys.forEach((q) => {
+      const text = String(q || '').trim();
+      const m = /^(\d+(?:\.\d+)?) (.+)$/.exec(text);
+      const unit = m && Object.keys(UNIT_WORDS).find((u) => UNIT_WORDS[u].indexOf(m[2]) >= 0);
+      if (!unit) { if (text && other.indexOf(text) < 0) other.push(text); return; }
+      sums.set(unit, (sums.get(unit) || 0) + Number(m[1]));
+    });
+    const summed = [];
+    sums.forEach((n, unit) => {
+      const r = Math.round(n * 100) / 100;
+      if (r > 0) summed.push(r + ' ' + UNIT_WORDS[unit][r === 1 ? 0 : 1]);
+    });
+    return summed.concat(other).join(' + ');
+  }
+
   const stageOf = (s) => (Object.prototype.hasOwnProperty.call(s, 'stage')
     ? String(s.stage || '')
     : STAGE_OF_LABEL[String(s.label || '').toLowerCase().replace(/[^a-z]/g, '')] || '');
@@ -277,15 +302,17 @@
     });
     const prod = cols[1];
     const seen = new Set(prod.items.map((it) => String(it.name)));
-    const onDays = [];
+    const onDays = new Map();
     // A day the client can no longer book isn't part of the job any more.
     (e.days || []).filter((d) => d && !d.unavailable).forEach((d) => (d.items || []).forEach((it) => {
       const name = String((it && it.name) || '');
       if (!name || seen.has(name)) return;
-      seen.add(name);
-      onDays.push({ name: name, tag: '' });
+      if (!onDays.has(name)) onDays.set(name, []);
+      onDays.get(name).push(it.qty);
     }));
-    prod.items = onDays.concat(prod.items);
+    const fromDays = [];
+    onDays.forEach((qtys, name) => fromDays.push({ name: name, tag: bookedAmount(qtys) }));
+    prod.items = fromDays.concat(prod.items);
     /* A section frozen before stage ids that matched no stage (a heading
        renamed before it was sent, and a snapshot that couldn't say) may be
        one of the stages: then an empty stage can't honestly say "Not
@@ -297,9 +324,12 @@
   }
 
   /* What an empty stage says. Production with days booked is on those days,
-     even when none is itemised yet. */
+     even when none is itemised yet; when every one of them has been taken,
+     it says so rather than "not included". */
   function emptyWords(e, split, c) {
-    if (c.id === 'prod' && (e.days || []).some((d) => d && !d.unavailable)) return 'On the production days above';
+    const days = (e.days || []).filter(Boolean);
+    if (c.id === 'prod' && days.some((d) => !d.unavailable)) return 'On the production days above';
+    if (c.id === 'prod' && days.length) return 'Dates no longer available';
     if (split.unsure) return 'See “Also included” below';
     return 'Not included in this quote';
   }

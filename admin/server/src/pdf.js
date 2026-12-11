@@ -269,18 +269,36 @@ const QUOTE_STAGES = [
   { id: 'prod', label: 'Production' },
   { id: 'post', label: 'Post-Production' },
 ];
-const STATUS_KEY_WORD = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed' };
+const STATUS_KEY_WORD = { confirmed: 'Confirmed', pencilled: 'Held', proposed: 'Proposed', gone: 'No longer available' };
 const STATUS_STYLE = {
   confirmed: 'background:#181818;color:#fff;border:1px solid #181818',
   pencilled: 'background:#fff;color:#181818;border:1px solid #181818',
   proposed: 'background:#fff;color:#555;border:1px dashed #888',
+  gone: 'background:#fff;color:#8C4832;border:1px dashed #8C4832',
 };
+
+/* The client's own download says what their page says (publicPdfSource):
+   a day another booking has taken is marked `unavailable`, and an accepted
+   quote sets `proposedNote: false`. The owner's download has neither. */
+const dayGone = (d) => Boolean(d && d.unavailable);
+
+/* How much of a service the days book, summed by unit ("2 full days",
+   "1 full day + 2 hours"). Never a price. */
+function bookedAmount(list) {
+  const sums = new Map();
+  list.forEach((it) => {
+    const n = parseFloat(it.qty) || 0;
+    if (n > 0) sums.set(it.unit, (sums.get(it.unit) || 0) + n);
+  });
+  return [...sums].map(([unit, n]) => qtyText(Math.round(n * 100) / 100, unit)).join(' + ');
+}
 
 function dateStripHtml(estimate) {
   const days = (estimate.days || []).filter((d) => d && d.id);
   if (!days.length) return '';
   const cards = days.map((day) => {
-    const st = STATUS_STYLE[day.status] ? day.status : 'proposed';
+    const st = dayGone(day) ? 'gone' : STATUS_STYLE[day.status] ? day.status : 'proposed';
+    const strike = st === 'gone' ? ';text-decoration:line-through' : '';
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day.date || ''));
     let wd = 'Date', num = 'TBC', mo = '&nbsp;';
     if (m) {
@@ -290,13 +308,14 @@ function dateStripHtml(estimate) {
       mo = MONTHS[+m[2] - 1].slice(0, 3);
     }
     return '<div style="display:inline-block;vertical-align:top;width:104px;min-height:104px;margin:0 8px 8px 0;padding:8px 6px;text-align:center;break-inside:avoid;' + STATUS_STYLE[st] + '">' +
-      '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.1em">' + wd + '</div>' +
-      '<div style="font-size:20pt;font-weight:700;line-height:1.1">' + num + '</div>' +
-      '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px">' + mo + '</div>' +
+      '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.1em' + strike + '">' + wd + '</div>' +
+      '<div style="font-size:20pt;font-weight:700;line-height:1.1' + strike + '">' + num + '</div>' +
+      '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px' + strike + '">' + mo + '</div>' +
       '<div style="font-size:8pt">' + (esc(dayTimes(day)).replace(' (ends next day)', '<br>(ends next day)') || 'Times TBC') + '</div>' +
       '<div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.08em;margin-top:3px;font-weight:700">' + STATUS_KEY_WORD[st] + '</div></div>';
   }).join('');
-  const disclaimer = hasProposedDay(estimate)
+  const stillProposed = days.some((d) => d.status === 'proposed' && !dayGone(d));
+  const disclaimer = estimate.proposedNote !== false && stillProposed
     ? '<div style="margin-top:4px;padding:10px 14px;background:#f7f7f7;border-left:3px solid #B85444;font-size:9pt;color:#555;line-height:1.5">' +
       PROPOSED_DISCLAIMER + '</div>'
     : '';
@@ -313,20 +332,23 @@ function stagesHtml(estimate, pricing) {
     return { id: st.id, label: (g && g.label) || labels[st.id] || (sec && sec.label) || st.label, items: g ? g.items.slice() : [] };
   });
   const rest = groups.filter((g) => !(g.kind === 'labour' && QUOTE_STAGES.some((st) => st.id === g.id)));
-  // Production days' items are listed under their days on the page; here
-  // they head the Production column, each name once.
+  // The production days' items head the Production column, each name once,
+  // with how much the days book of it. A day no longer available isn't part
+  // of the job any more.
   const prod = cols[1];
   const seen = new Set(prod.items.map((it) => String(it.name)));
-  const onDays = [];
-  daysWithItems(estimate, pricing).forEach(({ items }) => items.forEach((it) => {
+  const onDays = new Map();
+  daysWithItems(estimate, pricing).filter(({ day }) => !dayGone(day)).forEach(({ items }) => items.forEach((it) => {
     const name = String(it.name || '');
     if (!name || seen.has(name)) return;
-    seen.add(name);
-    onDays.push({ name, tag: '' });
+    if (!onDays.has(name)) onDays.set(name, []);
+    onDays.get(name).push(it);
   }));
-  prod.items = onDays.concat(prod.items);
+  prod.items = [...onDays].map(([name, list]) => ({ name, tag: bookedAmount(list) })).concat(prod.items);
 
-  const hasDays = (estimate.days || []).some((d) => d && d.id);
+  const datedDays = (estimate.days || []).filter((d) => d && d.id);
+  const hasDays = datedDays.length > 0;
+  const prodEmpty = datedDays.some((d) => !dayGone(d)) ? 'On the production days above' : 'Dates no longer available';
   let out = '';
   if (cols.some((c) => c.items.length) || hasDays) {
     out += '<div style="margin-bottom:28px"><div class="sh">How We&rsquo;ll Make It</div><div style="display:flex;gap:16px;break-inside:avoid">' +
@@ -336,7 +358,7 @@ function stagesHtml(estimate, pricing) {
           ? c.items.map((it) => '<div style="font-size:10pt;color:#181818;margin-bottom:3px">' + esc(it.name) +
               (it.tag ? ' <span style="color:#888">&middot; ' + esc(it.tag) + '</span>' : '') + '</div>').join('')
           : '<div style="font-size:9.5pt;color:#888;font-style:italic">' +
-              (c.id === 'prod' && hasDays ? 'On the production days above' : 'Not included in this quote') + '</div>') +
+              (c.id === 'prod' && hasDays ? prodEmpty : 'Not included in this quote') + '</div>') +
         '</div>').join('') +
       '</div></div>';
   }

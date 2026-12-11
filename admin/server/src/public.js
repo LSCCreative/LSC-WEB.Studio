@@ -457,7 +457,7 @@ function versionDates(version) {
 }
 
 /** The version a link's PDF prints: the frozen estimate, rate card and business. */
-function publicPdfSource(db, token) {
+function publicPdfSource(db, token, today) {
   const row = db.prepare('SELECT id FROM estimates WHERE public_token = ?').get(String(token));
   const version = row
     ? db.prepare('SELECT n, snapshot_json, client_view_json, valid_until FROM estimate_versions WHERE estimate_id = ? ORDER BY n DESC LIMIT 1').get(row.id)
@@ -465,9 +465,23 @@ function publicPdfSource(db, token) {
   if (!version) return null;
   const snap = JSON.parse(version.snapshot_json);
   // Printed as the quote it was sent as, whatever its retired doc type (D62).
+  const estimate = { ...snap.estimate, docType: 'estimate' };
+  // The days as the client's page shows them now: accepted, every dated day
+  // is confirmed and the proposed-dates note goes; a proposed date another
+  // booking has taken is no longer available. The page's own reply says which.
+  const live = today ? publicEstimate(db, token, today) : null;
+  if (live) {
+    const taken = new Set(live.unavailableDays || []);
+    estimate.days = (estimate.days || []).map((d) => {
+      if (!d) return d;
+      if (live.state === 'accepted') return d.date ? { ...d, status: 'confirmed' } : d;
+      return d.status === 'proposed' && d.date && taken.has(d.date) ? { ...d, unavailable: true } : d;
+    });
+    if (live.state === 'accepted') estimate.proposedNote = false;
+  }
   return {
     n: version.n,
-    estimate: { ...snap.estimate, docType: 'estimate' },
+    estimate,
     pricing: snap.pricing,
     business: snap.business || {},
     dates: versionDates(version),
