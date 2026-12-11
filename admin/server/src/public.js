@@ -77,6 +77,13 @@ const clientDay = (day, items) => ({
 
 const clientDays = (estimate, pricing) => daysWithItems(estimate, pricing).map(({ day, items }) => clientDay(day, items));
 
+/* A quote prices only its total (quote-stages): its day items carry no price,
+   so a client reading the reply itself doesn't see one either. Invoices keep
+   theirs (clientDays above). Also applied to versions frozen with prices. */
+const unpricedDays = (days) => (Array.isArray(days) ? days : []).map((d) => Object.assign({}, d, {
+  items: (Array.isArray(d && d.items) ? d.items : []).map((it) => ({ name: str(it && it.name), qty: str(it && it.qty) })),
+}));
+
 /* The three stages of a job, by rate-card section id. A section's `stage` is
    one of these, or '' for any other (hire, travel, crew, a custom labour
    section). Views frozen before the stage id existed have no `stage` key at
@@ -149,7 +156,7 @@ function clientView(estimate, pricing, business, sent) {
     validUntil: str(sent.validUntil),
     business: clientBusiness(business),
     deliverables: clientDeliverables(estimate.activeRows),
-    days: clientDays(estimate, pricing),
+    days: unpricedDays(clientDays(estimate, pricing)),
     sections: clientSections(estimate, pricing),
     stageLabels: stageLabelsOf(estimate, pricing),
     totals: {
@@ -353,6 +360,8 @@ function publicEstimate(db, token, today) {
   if (view.disclaimer) view.disclaimer = PROPOSED_DISCLAIMER;
   // And before quote-stages task 2 their sections named no stage.
   backfillStages(view, version.snapshot_json);
+  // And before then their day items carried a price; a quote shows only its total.
+  view.days = unpricedDays(view.days);
 
   let state = stateOf(db, row, version, project, today);
   if (state === 'open' || state === 'expired') {

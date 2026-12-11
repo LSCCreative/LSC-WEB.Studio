@@ -149,11 +149,21 @@ test('sending freezes v1: a 43-character link, and the client view the page read
     [est.days[0].date, 'pencilled', '16:00', '22:00', ['Video Capture']],
     [est.days[1].date, 'proposed', null, null, ['Pick-up']],
   ]);
-  // Each item at the price the client pays: the stored, surcharge-folded one.
+  // A quote prices only its total: no day item carries a price, not even in the reply itself.
+  assert.deepEqual(e.days.map((d) => d.items.map((i) => Object.keys(i))), [[['name', 'qty']], [['name', 'qty']]]);
   const stored = est.activeRows.prod.map((l) => l.surchargedPrice);
-  assert.deepEqual(e.days.map((d) => d.items[0].price), stored);
   assert.ok(stored[0] > 1120, 'the Saturday line is dearer, and says nothing about why');
+  stored.forEach((p) => assert.doesNotMatch(JSON.stringify(e.days), new RegExp('\\b' + p + '\\b')));
   assert.deepEqual(e.days[0].items[0].qty, '1 full day');
+  // A version frozen while day items still carried a price is served without it.
+  const ver = db.prepare(`SELECT v.id, v.client_view_json FROM estimate_versions v JOIN estimates x ON x.id = v.estimate_id
+    WHERE x.public_token = ? ORDER BY v.n DESC LIMIT 1`).get(token);
+  const old = JSON.parse(ver.client_view_json);
+  old.days.forEach((d) => d.items.forEach((i, k) => { i.price = stored[k] || 999; }));
+  db.prepare('UPDATE estimate_versions SET client_view_json = ? WHERE id = ?').run(JSON.stringify(old), ver.id);
+  const again = (await pub(token)).body.estimate;
+  assert.ok(again.days.every((d) => d.items.every((i) => !('price' in i))), 'an old version loses its item prices');
+  db.prepare('UPDATE estimate_versions SET client_view_json = ? WHERE id = ?').run(ver.client_view_json, ver.id);
   const postLabel = JSON.parse(db.prepare('SELECT data_json FROM pricing WHERE id = 1').get().data_json)
     .labourSections.find((sec) => sec.id === 'post').label;
   assert.deepEqual(e.sections, [
